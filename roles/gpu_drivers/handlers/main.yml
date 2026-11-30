@@ -1,15 +1,20 @@
 ---
-- name: Reconfigure NVIDIA if needed
-  when: "'nvidia' in _drivers_to_install"
-  block:
-    - name: Update NVIDIA initramfs
-      ansible.builtin.command: mkinitcpio -P
-      become: true
-      changed_when: true
+# `notify` matches handler names only, so a handler wrapping a block is never
+# found: keep both steps flat on one topic (they run in definition order) and
+# key them to the proprietary set, the only packages named *nvidia*.
+- name: Update NVIDIA initramfs
+  ansible.builtin.command: mkinitcpio -P
+  become: true
+  changed_when: true
+  listen: Reconfigure NVIDIA if needed
+  when: gpu_drivers_to_install | string is search('nvidia')
 
-    - name: Restart display manager
-      ansible.builtin.systemd:
-        name: "{{ display_manager }}"
-        state: restarted
-      become: true
-      when: display_manager is defined
+- name: Restart display manager
+  ansible.builtin.systemd:
+    name: "{{ display_manager }}"
+    state: restarted
+  become: true
+  listen: Reconfigure NVIDIA if needed
+  when:
+    - gpu_drivers_to_install | string is search('nvidia')
+    - display_manager is defined

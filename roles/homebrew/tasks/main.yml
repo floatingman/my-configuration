@@ -100,6 +100,13 @@
   when:
     - not homebrew_check.stat.exists
 
+# Check mode only simulates the download, so extraction must wait for a real
+# run to produce the tarball.
+- name: Check whether the Homebrew tarball has been downloaded
+  ansible.builtin.stat:
+    path: /tmp/homebrew-brew.tar.gz
+  register: homebrew_tarball_stat
+
 - name: Extract Homebrew
   ansible.builtin.unarchive:
     src: /tmp/homebrew-brew.tar.gz
@@ -112,6 +119,7 @@
   become: true
   when:
     - not homebrew_check.stat.exists
+    - not (ansible_check_mode and not homebrew_tarball_stat.stat.exists)
 
 - name: Remove temporary Homebrew tarball
   ansible.builtin.file:

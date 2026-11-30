@@ -23,6 +23,12 @@
     state: directory
     mode: '0755'
   when: cursor_theme.enabled
+# Check mode only simulates the directory above, so every task that follows
+# must leave the staging tree alone until a real run has created it.
+- name: Check whether the temporary download directory exists
+  ansible.builtin.stat:
+    path: "{{ cursor_theme.temp_dir | default('/tmp/cursor-theme') }}"
+  register: cursor_theme_temp_dir_stat
 
 - name: Download cursor theme archive
   ansible.builtin.get_url:
@@ -31,7 +37,9 @@
     mode: '0644'
     timeout: 30
     force: false
-  when: cursor_theme.enabled
+  when:
+    - cursor_theme.enabled
+    - not (ansible_check_mode and not cursor_theme_temp_dir_stat.stat.exists)
   register: download_result
 
 - name: Extract cursor theme archive
@@ -40,7 +48,10 @@
     dest: "{{ cursor_theme.temp_dir | default('/tmp/cursor-theme') }}"
     remote_src: true
     creates: "{{ cursor_theme.temp_dir | default('/tmp/cursor-theme') }}/{{ cursor_theme.variant }}"
-  when: cursor_theme.enabled and download_result is succeeded
+  when:
+    - cursor_theme.enabled
+    - download_result is succeeded
+    - not (ansible_check_mode and not cursor_theme_temp_dir_stat.stat.exists)
 
 - name: Create icons directory
   ansible.builtin.file:
@@ -57,7 +68,9 @@
     mode: preserve
     remote_src: true
   become: true
-  when: cursor_theme.enabled
+  when:
+    - cursor_theme.enabled
+    - not (ansible_check_mode and not cursor_theme_temp_dir_stat.stat.exists)
   notify: update cursor theme cache
 
 - name: Set cursor theme permissions

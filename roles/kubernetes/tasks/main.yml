@@ -35,17 +35,34 @@
     mode: '0644'
   when: ansible_facts['os_family'] == 'Archlinux'
 
+# Check mode only simulates the download, so the tasks below must not touch
+# the tarball or the binary until a real run has produced them.
+- name: Check whether the kubecm tarball has been downloaded
+  ansible.builtin.stat:
+    path: "/tmp/{{ kubernetes_kubecm_url | basename }}"
+  register: kubernetes_kubecm_tarball_stat
+
+- name: Check whether the kubecm binary is installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/kubecm
+  register: kubernetes_kubecm_binary_stat
+
 - name: Extract kubecm to /usr/local/bin
   ansible.builtin.unarchive:
     src: "/tmp/{{ kubernetes_kubecm_url | basename }}"
     dest: /usr/local/bin
     include: kubecm
+    remote_src: true
   become: true
-  when: ansible_facts['os_family'] == 'Archlinux'
+  when:
+    - ansible_facts['os_family'] == 'Archlinux'
+    - not (ansible_check_mode and not kubernetes_kubecm_tarball_stat.stat.exists)
 
 - name: Ensure kubecm is executable
   ansible.builtin.file:
     path: /usr/local/bin/kubecm
     mode: '0755'
   become: true
-  when: ansible_facts['os_family'] == 'Archlinux'
+  when:
+    - ansible_facts['os_family'] == 'Archlinux'
+    - not (ansible_check_mode and not kubernetes_kubecm_binary_stat.stat.exists)

@@ -41,11 +41,13 @@
       - python-black
   when: ansible_facts["os_family"] == "Archlinux"
 
+# The probe runs in check mode too: the decision below indexes its output.
 - name: Query latest neovim master commit
   ansible.builtin.command:
     cmd: git ls-remote https://github.com/neovim/neovim.git refs/heads/master # noqa: command-instead-of-module
   register: editors_nvim_remote
   changed_when: false
+  check_mode: false
 
 - name: Read the locally built neovim commit
   ansible.builtin.slurp:

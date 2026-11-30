@@ -13,13 +13,34 @@
     - devtools
     - clion
 
+# Check mode only simulates the download, so extraction and the launcher link
+# must wait for a real run to produce the tarball and the install tree.
+- name: Check whether the CLion tarball has been downloaded
+  ansible.builtin.stat:
+    path: "/tmp/CLion-{{ devtools_clion_version }}.tar.gz"
+  register: devtools_clion_tarball_stat
+  tags:
+    - devtools
+    - clion
+
+- name: Check whether the CLion install tree exists
+  ansible.builtin.stat:
+    path: "/opt/clion-{{ devtools_clion_version }}"
+  register: devtools_clion_install_stat
+  tags:
+    - devtools
+    - clion
+
 - name: Extract CLion to /opt
   ansible.builtin.unarchive:
     src: "/tmp/CLion-{{ devtools_clion_version }}.tar.gz"
     dest: /opt
     creates: "/opt/clion-{{ devtools_clion_version }}"
+    remote_src: true
   become: true
-  when: ansible_facts['os_family'] == 'Archlinux'
+  when:
+    - ansible_facts['os_family'] == 'Archlinux'
+    - not (ansible_check_mode and not devtools_clion_tarball_stat.stat.exists)
   tags:
     - devtools
     - clion
@@ -30,7 +51,9 @@
     dest: /usr/local/bin/clion
     state: link
   become: true
-  when: ansible_facts['os_family'] == 'Archlinux'
+  when:
+    - ansible_facts['os_family'] == 'Archlinux'
+    - not (ansible_check_mode and not devtools_clion_install_stat.stat.exists)
   tags:
     - devtools
     - clion
