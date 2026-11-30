@@ -1,0 +1,154 @@
+---
+# host_vars template for a headless server. Copy to
+# inventory/host_vars/<host>.yml (gitignored), then edit at minimum:
+# hostname, user.name, user.email.
+#
+# host_vars override group_vars. Any key set in the controller's
+# group_vars/all/local.yml MUST also be set here for this host, or the
+# controller's value leaks onto this host. Keys whose ABSENCE gates a role
+# (defined-ness checks: dotfiles_config, goesimage, regdomain,
+# network_shares_config) cannot be "unset" per host: to keep one only on the
+# controller, move it from group_vars/all/local.yml into
+# inventory/host_vars/localhost.yml, which loads for this machine in both
+# flows (standalone runs use inventory/localhost.yml; fleet runs use
+# inventory/hosts.yml).
+# For a different sudo password: ansible_become_password via ansible-vault
+# encrypt_string, and pass --ask-vault-pass through ANSIBLE_EXTRA.
+
+# Identity  (REQUIRED)
+hostname: myserver # Short hostname for this machine
+user:
+  name: yourusername # Your Linux username (must match existing user)
+  uid: 1000
+  gid: 1000
+  group: yourusername
+  shell: /usr/bin/zsh
+  email: you@example.com
+  log:
+    dir: log
+    rotate: 8
+  githubuser: yourgithubusername
+# Hardware
+laptop: false # No power mgmt or trackpad config on servers
+# Laptop power policy knobs (role defaults shown; only used when laptop: true):
+# laptop_battery_profile: balanced           # TuneD profile on battery above the low-bat threshold
+# laptop_ac_profile: desktop                 # TuneD profile on external power
+# laptop_low_bat_profile: laptop-battery-powersave  # TuneD profile at/below laptop_low_bat_percent
+# laptop_low_bat_percent: 70                 # aggregate battery % that triggers the low-battery profile
+# laptop_ac_brightness_percent: 96           # backlight % on AC (96 works around a Framework 16 panel bug)
+# laptop_battery_brightness_percent: 50      # backlight % on battery
+# laptop_charge_start_threshold: 80          # charge thresholds for batteries exposing sysfs files
+# laptop_charge_stop_threshold: 90           # (Framework uses ectool; the TLP backend has its own conf)
+# laptop_wifi_powersave: true                # iwlwifi power saving (tuned backend only)
+# syncthing_enable_service: true           # start the per-user syncthing unit at login (hosts without syncthingtray)
+# regdomain: "US"           # Uncomment to set WiFi regulatory domain (ISO 3166-1 alpha-2 country code); required when a wireless adapter is present
+
+# --- Framework Laptop 12 (roles/framework12; no-op unless enabled AND the host
+# is a Framework Laptop 12 running Fedora; wired into the kde profile) ---
+# framework12_enabled: true                    # master gate; role ends cleanly unless true
+# framework12_power_backend: null              # null/ppd keeps the Fedora OEM power-profiles-daemon; "tuned" switches to TuneD + its PPD shim
+# framework12_kernel_tablet_mode_fix: false    # disruptive kernel override for the tablet-mode switch (initramfs regen; reboot required, never performed)
+# framework12_keyboard_virtual_install: false  # install the on-screen keyboard package matching the detected Plasma version
+# framework12_tablet_pinctrl_module: null      # null auto-detects the pinctrl module from the DMI product string; set only when auto-detection cannot classify
+
+# --- gaming (Fedora gaming overlay; see roles/gaming/README.md) ---
+# gaming: true                          # activates profiles/overlays/gaming.yml
+# gaming_steam_install_method: flatpak  # "flatpak" (default) or "rpm" (needs RPM Fusion)
+# gaming_enable_rpmfusion: false        # true adds RPM Fusion nonfree (required for the rpm method)
+# gaming_mangohud: false                # true installs MangoHud
+# gaming_gamemode: false                # true installs GameMode
+# terminal_enable_ghostty_copr: true    # false keeps ghostty Arch-only (skips the pgdev/ghostty COPR on Fedora)
+
+# Boot
+# grub_kernel_parameters: "quiet"   # GRUB_CMDLINE_LINUX_DEFAULT override; omit "splash" to skip the Plymouth splash path
+# grub_theme: null          # GRUB menu theme (vendored: vimix). null disables theming and removes GRUB_THEME
+
+# Manual mode display toggles — dispatcher applies these only in manual mode.
+# Typically irrelevant for headless/server configs; kept here for reference.
+# disable_i3: false         # Manual mode: set true to skip i3 install
+# disable_hyprland: false   # Manual mode: set true to skip Hyprland install
+# disable_gnome: false      # Manual mode: set true to skip GNOME install
+# disable_awesomewm: false  # Manual mode: set true to skip AwesomeWM install
+# disable_kde: false        # Manual mode: set true to skip KDE install
+# x_display_autoswitch: true  # auto-apply autorandr profiles on hotplug/resume; laptop lid turns the internal panel off/on (roles/x)
+dotfiles_config:
+  repo_url: "https://github.com/{{ user.githubuser }}/dotfiles.git"
+  branch: main              # Git branch for dotfiles
+  # chezmoi applies all files by default; use chezmoi's tags system for conditional files
+  # Answers the promptBoolOnce/promptStringOnce questions in .chezmoi.toml.tmpl
+  # ahead of time: `chezmoi init` would otherwise open /dev/tty and fail under
+  # Ansible. Every promptOnce key in the template MUST be listed here.
+  data:
+    pi:
+      enabled: false        # set true to manage pi-agent skills + settings via ~/dotfiles
+      repo: "git@github.com:{{ user.githubuser }}/pi-dotfiles.git"
+      reviewerRepo: "git@github.com:{{ user.githubuser }}/pi-reviewer.git"
+
+# SSH
+ssh_config:
+  port: 22 # SSH daemon listen port
+  enable_sshd: true
+  # user_key: files/id_rsa  # Optional: local SSH private key to install for the user
+
+# Network
+# Run: nmcli connection show   to find your trusted connection UUIDs
+networkmanager_config:
+  spoof_mac: true
+  conn_check:
+    uri: http://connectivitycheck.gstatic.com/generate_204
+    interval: 5
+    response: 204
+  wifi_wired_exclusive: false # Typically false on servers (wired only)
+
+nmtrust_config:
+  trusted_uuid:
+    - REPLACE-WITH-YOUR-UUID # Run: nmcli connection show | grep UUID
+
+# Network shares — servers use 'persistent' mode: systemd .automount units
+# enabled at boot (mount on first access, so early-boot NIC races cannot
+# fail them), no NetworkManager gate, no idle unmount (role runs whenever
+# network_shares_config is defined; laptops use trusted-network automounts).
+# network_shares_mode: persistent
+# network_shares_config:
+#   trusted_connections: []  # unused in persistent mode
+#   shares:                  # entries with fstype nfs or cifs; see roles/network_shares/README.md
+#     - name: Media
+#       src: "192.168.0.10:/volume1/Media"
+#       path: /mnt/media
+#       fstype: nfs
+#       options: "vers=3,hard,noatime,rsize=1048576,wsize=1048576,timeo=100,retrans=3"
+# network_shares_idle_timeout: 600  # trusted-network mode only: idle unmount seconds
+
+# Bluetooth
+bluetooth:
+  disable: true # Disable bluetooth on servers
+
+# AI Development Tools
+# Set ai_enabled: true to install AI tooling
+# ai_enabled: true
+ai_pi_agent_enabled: true         # Install pi-agent (AI coding agent, @earendil-works/pi-coding-agent)
+ai_pi_config_enabled: true        # Apply pi config (~/.pi) from chezmoi
+ai_rtk_enabled: true              # Install rtk (token optimization proxy)
+ai_forgecode_enabled: true        # Install ForgeCode (AI coding harness)
+ai_forgecode_zsh_enabled: true    # Enable ForgeCode ZSH plugin integration
+ai_omp_enabled: true             # Install omp (oh-my-pi, AI coding agent with LSP/DAP/subagents)
+ai_herdr_enabled: true            # Install herdr (terminal session manager for long-running agents)
+# Orca desktop app is GUI-only: leave false on headless machines (saves a ~280 MB
+# AppImage download); opt in by setting true and picking a version if needed.
+ai_orca_enabled: false            # Install Orca desktop app (AI orchestrator, AppImage in ~/Applications)
+# ai_orca_version: "1.4.266"       # Pinned Orca release (release asset names carry no version)
+# ai_orca_install_dir: /home/{{ user.name }}/Applications   # Where the AppImage + symlink live
+
+# Proton Pass CLI (installed per-user via the official installer script)
+# pass_cli_channel: beta      # beta | stable  (beta enables release-track switching)
+# pass_cli_install_dir: "{{ lookup('env','HOME') }}/.local/bin"   # user-writable; required for self-update & track switching (facts aren't gathered, so use the HOME lookup)
+
+# vidsummarizer (local YouTube transcript/summary pipeline; per-user under ~/Documents,
+# see roles/vidsummarizer/README.md for how to bump the pinned release tag)
+# vidsummarizer_version: "3.0.0"   # pinned release tag, no leading 'v' (assets of pre-3.0.0 tags were named yt-pipeline)
+# vidsummarizer_install_dir: "{{ ansible_facts['user_dir'] }}/Documents/vidsummarizer"
+
+# Error resilience (see README "Error resilience"): where the end-of-run
+# failure report is written. `make rerun-failed` reads it to re-run only the
+# roles that failed.
+# resilience_report_path: "{{ ansible_facts['user_dir'] }}/.cache/my-configuration/failures.json"

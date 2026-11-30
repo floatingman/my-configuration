@@ -22,6 +22,15 @@ endif
 
 UNAME_S  := $(shell uname -s)
 
+# Inventory behind `make configure`: inventory/localhost.yml by default
+# (standalone per-machine runs; play.yml targets hosts: all, which the
+# implicit localhost of `-i localhost` does not match), or inventory/hosts.yml
+# through `make push`. LIMIT narrows a run to one host or group; empty means
+# the whole inventory.
+INVENTORY ?= inventory/localhost.yml
+LIMIT ?=
+LIMIT_ARG = $(if $(LIMIT),--limit $(LIMIT),)
+
 # Use pipx-managed ansible python if available; fall back to system python3.
 # pipx reports its venvs dir via `pipx environment` (grep fallback for pipx
 # too old to support --value). If that fails entirely (pipx missing from the
@@ -85,7 +94,7 @@ endif
 .PHONY: syntax-check
 syntax-check: req-playbook ## Check playbook syntax
 	@echo 'Checking playbook syntax...'
-	ansible-playbook --syntax-check play.yml
+	ansible-playbook -i inventory/localhost.yml --syntax-check play.yml
 
 .PHONY: bootstrap-pipx
 bootstrap-pipx: ## Install pipx and add ~/.local/bin to PATH (run FIRST on a fresh system)
@@ -123,7 +132,7 @@ install: req-galaxy ## Install roles via ansible-galaxy
 .PHONY: first-boot
 first-boot: req-playbook validate-deps ## Minimal first run: base + ssh + shell + dotfiles (usable machine fast)
 	@echo 'Run ansible-playbook (first-boot subset)'
-	ansible-playbook -i localhost play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) --tags base,ssh,shell,dotfiles
+	ansible-playbook -i inventory/localhost.yml play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) --tags base,ssh,shell,dotfiles
 
 configure: req-playbook validate-deps ## Run ansible (optionally with TAGS="tag1,tag2"; ANSIBLE_EXTRA="-e key=val")
 	@echo 'Run ansible-playbook'
@@ -144,9 +153,9 @@ ifdef TAGS
 		echo "Run 'make list-tags' to see all available tags."; \
 		exit 1; \
 	fi
-	ansible-playbook -i localhost play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) --tags "$(TAGS)" $(ANSIBLE_EXTRA)
+	ansible-playbook -i $(INVENTORY) $(LIMIT_ARG) play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) --tags "$(TAGS)" $(ANSIBLE_EXTRA)
 else
-	ansible-playbook -i localhost play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) $(ANSIBLE_EXTRA)
+	ansible-playbook -i $(INVENTORY) $(LIMIT_ARG) play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) $(ANSIBLE_EXTRA)
 endif
 
 
@@ -297,7 +306,7 @@ profile-$(1): req-playbook pip-deps ## Run $(1) profile
 		  echo "" >&2; \
 		  echo "Available profiles: $$(echo "$(PROFILES)" | sed 's/ /, /g')" >&2; \
 		  exit 1; }; \
-		ansible-playbook -i localhost play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) $$$$ARGS
+		ansible-playbook -i inventory/localhost.yml play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) $$$$ARGS
 endef
 
 # Generate a target for each profile
@@ -312,7 +321,7 @@ profile-%: req-playbook pip-deps ## Run arbitrary profile (with validation)
 		  echo "" >&2; \
 		  echo "Available profiles: $$(echo "$(PROFILES)" | sed 's/ /, /g')" >&2; \
 		  exit 1; }; \
-	ansible-playbook -i localhost play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) $$ARGS
+	ansible-playbook -i inventory/localhost.yml play.yml --ask-become-pass $(ANSIBLE_PYTHON_FLAGS) $$ARGS
 
 .PHONY: validate-profiles
 validate-profiles: pip-deps check-sync ## Validate all profiles for correctness and check play.yml sync
@@ -334,6 +343,31 @@ req-playbook:
 
 req-lspci:
 	@command -v lspci >/dev/null 2>&1 || { echo >&2 "require lspci (pciutils package)"; exit 1; }
+
+req-inventory:
+	@[ -f inventory/hosts.yml ] || { echo >&2 "require inventory/hosts.yml (copy inventory/hosts.example.yml)"; exit 1; }
+
+.PHONY: push
+push: req-playbook req-inventory validate-deps ## Configure the fleet (LIMIT=host|group, TAGS=..., ANSIBLE_EXTRA=...)
+	@$(MAKE) --no-print-directory configure INVENTORY=inventory/hosts.yml LIMIT="$(LIMIT)" TAGS="$(TAGS)" ANSIBLE_EXTRA="$(ANSIBLE_EXTRA)" ANSIBLE_PYTHON_FLAGS=""
+# No ANSIBLE_PYTHON_FLAGS above: its -e interpreter pin would override every
+# host's own ansible_python_interpreter (extra vars are top precedence).
+# Fleet hosts pin their interpreter in host_vars (e.g. outback's Fedora
+# python3.14); inventory/hosts.yml pins /usr/bin/python3 for the rest.
+
+.PHONY: run
+run: req-playbook req-inventory ## Run a standalone playbook against the fleet: make run PLAYBOOK=bedrock-removal.yml LIMIT=host
+	@[ -n "$(PLAYBOOK)" ] || { echo >&2 "PLAYBOOK required: make run PLAYBOOK=<file> [LIMIT=<host>]"; exit 1; }
+	ansible-playbook -i inventory/hosts.yml $(PLAYBOOK) --ask-become-pass $(LIMIT_ARG) $(ANSIBLE_EXTRA)
+# Like push: no $(ANSIBLE_PYTHON_FLAGS) so per-host interpreter pins apply.
+
+.PHONY: inventory-graph
+inventory-graph: req-inventory ## Show the fleet inventory tree
+	ansible-inventory -i inventory/hosts.yml --graph
+
+.PHONY: ping
+ping: req-playbook req-inventory ## Smoke-test fleet connectivity (LIMIT=host|group)
+	ansible -i inventory/hosts.yml $(or $(LIMIT),all) -m ping
 
 .PHONY: gpu-info
 gpu-info: req-lspci ## Display detected GPU information

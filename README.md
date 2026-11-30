@@ -37,6 +37,51 @@ Frequent provisioner? [FRESH_MACHINE.md](FRESH_MACHINE.md) collects the
 failure modes that only appear on pristine machines and the fixes that
 guard them.
 
+## Fleet runs from one checkout
+
+Machines provisioned by this project (key-only SSH login, `/usr/bin/python3`
+present) can be driven from one checkout instead of per machine. The real
+inventory is gitignored; tracked `*.example.yml` templates show the layout:
+
+```text
+inventory/
+├── hosts.example.yml          # tracked: copy to hosts.yml, then add machines
+├── hosts.yml                  # gitignored: the real fleet (hosts + groups)
+└── host_vars/
+    ├── desktop.example.yml    # tracked template (= group_vars/templates/desktop.yml)
+    ├── server.example.yml     # tracked template (= group_vars/templates/server.yml)
+    └── <host>.yml             # gitignored per-host variables
+```
+
+```sh
+cp inventory/hosts.example.yml inventory/hosts.yml    # then add your machines
+make ping                                             # connectivity smoke test
+make push                                             # configure the whole fleet
+make push LIMIT=localhost ANSIBLE_EXTRA=--check       # dry run through the inventory
+make push LIMIT=laptops TAGS=rust,python              # one group, some roles
+make run PLAYBOOK=bedrock-removal.yml LIMIT=host     # standalone playbooks fleet-wide
+make inventory-graph                                  # show the tree
+```
+
+`play.yml` targets `hosts: all` and its manifest pre_task is delegated to the
+controller (where `profiles/` and `scripts/` live) while every role still
+resolves from the target host's own variables and facts. `make configure`
+without new variables keeps running only the local machine (`INVENTORY`
+defaults to `inventory/localhost.yml`). Because `group_vars/all/local.yml` on the controller
+applies to every fleet host, a host that must differ sets its own
+`inventory/host_vars/<host>.yml`; keys whose absence gates a role
+(`dotfiles_config`, `goesimage`, `regdomain`, `network_shares_config`) cannot
+be unset per host, and a per-host sudo password is vaulted
+`ansible_become_password` plus `ANSIBLE_EXTRA=--ask-vault-pass` (see the
+example file headers). First contact with a new remote: `make ping
+LIMIT=<host>`, then `make push LIMIT=<host> ANSIBLE_EXTRA=--check`; an
+unreachable or unprovisioned machine fails loudly at `make ping` instead of
+half-configuring. The resilience report is written per host
+(`~/.cache/my-configuration/failures.json`, or `failures.<host>.json` when a
+run targets several hosts, since fleet machines can share a home directory),
+so `make rerun-failed` stays a per-machine tool; rerun a fleet host's
+failures with `make push LIMIT=<host> TAGS=...`.
+
 ## Windows machines
 
 Windows is configured by a separate, non-Ansible subtree:
@@ -476,6 +521,10 @@ test                          Run all tests (lint + syntax check + profile valid
 
 The playbook uses `--ask-become-pass` to prompt for your sudo password when privilege escalation is needed. This ensures that the playbook can be run by any user with sudo privileges, not just root.
 
+`make configure` runs against the machine it executes on. To drive several
+machines from this one checkout (SSH push), see
+[Fleet runs from one checkout](#fleet-runs-from-one-checkout).
+
 ### Quick-apply shortcuts
 
 For frequently re-applied subsets, `make apply WHAT=<name>` saves you from
@@ -623,8 +672,9 @@ ran the role:
 
 ```sh
 git pull
-ansible-playbook -i localhost bedrock-removal.yml \
+ansible-playbook -i inventory/localhost.yml bedrock-removal.yml \
     -e ansible_python_interpreter=/usr/bin/python3
+# or fleet-wide from the controller: make run PLAYBOOK=bedrock-removal.yml [LIMIT=<host|group>]
 ```
 
 Before its first change it snapshots `~/.aws/config` to

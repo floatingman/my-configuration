@@ -6,8 +6,8 @@
 # To regenerate, run: make generate-playbook
 # ---------------------------------------------------------------------------
 
-- name: Configure localhost
-  hosts: localhost
+- name: Configure machines
+  hosts: all
 
   pre_tasks:
     - name: Initialize resilience failure collection
@@ -45,6 +45,7 @@
       register: _manifest_result
       changed_when: false
       check_mode: false
+      delegate_to: localhost
       tags: always
 
     - name: Set profile facts from resolved manifest

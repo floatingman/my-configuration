@@ -1,0 +1,11 @@
+---
+# Standalone per-machine runs (make configure / first-boot / profile-*)
+# target this machine only. play.yml targets hosts: all, which needs a real
+# inventory host: the implicit localhost of `-i localhost` does not match
+# 'all'. Fleet runs use inventory/hosts.yml instead (README: "Fleet runs
+# from one checkout").
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: /usr/bin/python3

@@ -8,3 +8,8 @@ group_vars/all/local.yml
 docs/
 __pycache__/
 *.pyc
+
+# Real fleet inventory (hosts and per-host variables); *.example.yml stays tracked
+inventory/hosts.yml
+inventory/host_vars/*.yml
+!inventory/host_vars/*.example.yml

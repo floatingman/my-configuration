@@ -311,6 +311,13 @@ The playbook will automatically escalate privileges for tasks that require root 
 
 A failing role does not abort the run: failures are rescued, collected, and summarized at the end (the run still exits non-zero). Fix what the summary lists and re-run just those roles with `make rerun-failed`. See [Error resilience](README.md#error-resilience-continue-past-minor-failures) in the README for the report format and tuning options.
 
+Running several machines from this one checkout (SSH push): copy
+`inventory/hosts.example.yml` to `inventory/hosts.yml`, add your hosts, and
+use `make ping` / `make push [LIMIT=...]` / `make run PLAYBOOK=<file>`; see
+[Fleet runs from one checkout](README.md#fleet-runs-from-one-checkout) in the
+README. Machines that were never provisioned by this project go through the
+steps above first.
+
 
 [1]: https://www.archlinux.org/
 [2]: https://wiki.archlinux.org/index.php/Installation_guide

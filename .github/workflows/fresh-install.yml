@@ -118,14 +118,14 @@ jobs:
       - name: Run playbook subset (fresh machine)
         run: |
           docker exec -u dnewman -w /home/dnewman/my-configuration fresh \
-            /opt/ansible-venv/bin/ansible-playbook -i localhost play.yml \
+            /opt/ansible-venv/bin/ansible-playbook -i inventory/localhost.yml play.yml \
             --tags "$PLAY_TAGS" 2>&1 | tee playbook.log
           docker cp fresh:/home/dnewman/.ansible playbook-artifacts || true
 
       - name: Second run must stay quiet (idempotency smoke)
         run: |
           docker exec -u dnewman -w /home/dnewman/my-configuration fresh \
-            /opt/ansible-venv/bin/ansible-playbook -i localhost play.yml \
+            /opt/ansible-venv/bin/ansible-playbook -i inventory/localhost.yml play.yml \
             --tags "$PLAY_TAGS" 2>&1 | tee -a playbook.log | tail -3
 
       - name: Upload log

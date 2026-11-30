@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents working in this repository (any agent: Claude Code, Copilot, Cursor, Codex, …).
 
-Ansible playbook that fully configures a Linux workstation — Arch Linux (primary), Debian (secondary), Fedora (tertiary): base system, GPU drivers, desktop environments (i3, Hyprland, GNOME, AwesomeWM, KDE), dev tools, applications. Always runs against localhost (`ansible-playbook -i localhost play.yml`). Windows machines are configured separately by the `windows/` subtree (WinGet Configuration, not Ansible); see **Windows subtree** below.
+Ansible playbook that fully configures a Linux workstation — Arch Linux (primary), Debian (secondary), Fedora (tertiary): base system, GPU drivers, desktop environments (i3, Hyprland, GNOME, AwesomeWM, KDE), dev tools, applications. Runs against the machine it executes on (`ansible-playbook -i inventory/localhost.yml play.yml`) or, from one checkout, against a central gitignored inventory (`make push`; layout in the tables below). Windows machines are configured separately by the `windows/` subtree (WinGet Configuration, not Ansible); see **Windows subtree** below.
 
 ## Hard rules
 
@@ -14,7 +14,7 @@ Ansible playbook that fully configures a Linux workstation — Arch Linux (prima
 6. **Never run the playbook as root.** Sudo is per-task `become: true`; the Makefile passes `--ask-become-pass`.
 7. **Idempotency is required.** `command`/`shell` tasks need `creates:` or `changed_when:` guards. Running the playbook twice must be safe.
 8. **No plaintext secrets.** Use environment variables or ansible-vault.
-9. `ansible.cfg` sets `inject_facts_as_vars: false` — facts are only reachable as `ansible_facts['…']`; `ansible_user_dir` and friends are undefined. For controller paths use `lookup('env', 'HOME')`.
+9. `ansible.cfg` sets `inject_facts_as_vars: false` — facts are only reachable as `ansible_facts['…']`; `ansible_user_dir` and friends are undefined. Target paths use `ansible_facts['user_dir']` (the play gathers facts). Controller paths use `lookup('env', 'HOME')`: lookups always execute on the controller, so an env lookup in target-executed code names the controller's home under `make push`.
 
 ## Commands
 
@@ -25,6 +25,8 @@ Ansible playbook that fully configures a Linux workstation — Arch Linux (prima
 | `make install`                          | `ansible-galaxy install` roles + collections from requirements.yml |
 | `make configure`                        | Run the playbook (prompts for sudo password)                       |
 | `make configure TAGS="rust,python"`     | Run only tagged roles (tags validated first)                       |
+| `make push [LIMIT=host\|group] [TAGS=...]` | Configure the fleet through `inventory/hosts.yml` (localhost included) |
+| `make run PLAYBOOK=<file> [LIMIT=...]`  | Run a standalone playbook against the fleet (teardowns, facts.yml) |
 | `make rerun-failed`                     | Rerun only the roles that failed in the last run (reads the failure report) |
 | `make apply WHAT=nmtrust`             | Quick-apply named shortcuts (or raw tags) — no tag memorizing; bare `make apply` lists them |
 | `make profile-i3`                       | Run one profile; see `make list-profiles`                          |
@@ -59,16 +61,18 @@ Tests import only the public API (`profile_dispatcher.__all__`) — never `*`-pr
 ```
 Build time:   profiles/*.yml ──PlaybookGenerator──> play.yml   (make generate-playbook)
 
-Run time:     play.yml pre_tasks (tag: always)
+Run time:     play.yml (hosts: all: one run per inventory host) pre_tasks (tag: always)
                 ├─ include tasks/resilience/init.yml (empty failure collector, drop stale report)
                 └─ scripts/profile_dispatcher.py resolve-role-manifest
+                     (task delegated to localhost: profiles/ and scripts/ exist
+                      only on the controller; vars and facts resolve per host)
                      └─ set_fact: _is_arch, _is_fedora (emitted when any wired role constrains on fedora), _has_display, _is_<de>, _overlay_<role>
                           └─ each role (tasks: block/rescue wrapper around import_role):
                                block:  import_role <role> (static; tags + when from profile,
                                        inner task tags stay selectable, handlers register)
                                rescue: include tasks/resilience/record-role-failure.yml
                           └─ post_tasks: include tasks/resilience/failure-report.yml
-                               (summary + ~/.cache/my-configuration/failures.json + non-zero exit)
+                               (summary + ~/.cache/my-configuration/failures.json, or failures.<host>.json in multi-host runs, + non-zero exit)
 
 A failing role is rescued, recorded, and skipped — the run continues; the
 end-of-run report lists every failure and `make rerun-failed` re-runs just
@@ -102,6 +106,7 @@ and the AUR (used by `base_packages` and `aur.packages`).
 | `user_environment`           | Per-user personalization overlay; default `true`, set `false` to skip |
 | `ai_enabled`                 | AI tooling (pi, forge, …), gated inside user_environment              |
 | `dotfiles_config`            | Defined ⇒ dotfiles role runs                                          |
+| `inventory/host_vars/<host>.yml` | Per-host variables for fleet runs (gitignored; `*.example.yml` templates tracked) |
 
 ### group_vars layout
 
@@ -110,6 +115,9 @@ and the AUR (used by `base_packages` and `aur.packages`).
 | `group_vars/all/base.yml`                   | tracked        | Shared defaults for all machines                                  |
 | `group_vars/all/local.yml`                  | **gitignored** | Machine-specific overrides (laptop, hostname, display_manager, …) |
 | `group_vars/templates/{desktop,server}.yml` | tracked        | Starting-point templates for a new machine                        |
+| `inventory/hosts.yml`                       | **gitignored** | Real fleet inventory (copy of `hosts.example.yml`)                |
+| `inventory/host_vars/*.yml`                 | **gitignored** | Per-host variables for fleet runs                                 |
+| `inventory/*.example.yml`                   | tracked        | Templates for the two files above                                 |
 
 ## Conventions
 
@@ -148,7 +156,7 @@ Default in the role's `defaults/main.yml`; machine value in `group_vars/all/loca
 
 ### Remove a retired role's machine artifacts
 
-`bedrock-removal.yml` at the repo root is a standalone one-off teardown playbook for the removed `bedrock` role (not generated, not in `profiles/`, exempt from `check-sync`). Run it once per machine that ever had the role, then delete the file; usage is in its header and `README.md` ("Removing the retired bedrock setup"). Future role removals can follow the same pattern instead of a teardown role.
+`bedrock-removal.yml` at the repo root is a standalone one-off teardown playbook for the removed `bedrock` role (not generated, not in `profiles/`, exempt from `check-sync`). Run it once per machine that ever had the role — per machine with the header's `ansible-playbook -i inventory/localhost.yml` command, or fleet-wide from the controller with `make run PLAYBOOK=bedrock-removal.yml [LIMIT=<host|group>]` — then delete the file; usage is in its header and `README.md` ("Removing the retired bedrock setup"). Future role removals can follow the same pattern instead of a teardown role.
 
 ## Windows subtree
 

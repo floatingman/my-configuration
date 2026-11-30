@@ -12,7 +12,7 @@
 6. **Never run the playbook as root.** Per-task `become: true`; the Makefile passes `--ask-become-pass`.
 7. **Idempotency required** — `command`/`shell` tasks need `creates:` or `changed_when:` guards.
 8. **No plaintext secrets** — environment variables or ansible-vault.
-9. `ansible.cfg` sets `inject_facts_as_vars: false` — use `ansible_facts['…']`; `ansible_user_dir` and friends are undefined (use `lookup('env', 'HOME')` for controller paths).
+9. `ansible.cfg` sets `inject_facts_as_vars: false` — use `ansible_facts['…']`; `ansible_user_dir` and friends are undefined. Target paths use `ansible_facts['user_dir']` (the play gathers facts); `lookup('env', 'HOME')` is for controller paths only, since lookups always execute on the controller.
 
 ## Quick verification
 

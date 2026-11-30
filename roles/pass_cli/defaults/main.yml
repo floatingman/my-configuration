@@ -16,11 +16,10 @@ pass_cli_channel: beta
 
 # Directory the `pass-cli` binary is installed into. Must be user-writable so
 # that `pass-cli update` and release-track switching can replace the binary.
-# Defaults to the target user's ~/.local/bin (which is on PATH). This playbook
-# does not gather facts (ansible_user_dir is undefined), so the home directory
-# is read from the controller environment — correct for the local connection
-# (`-i localhost`) this playbook always runs under.
-pass_cli_install_dir: "{{ lookup('env', 'HOME') }}/.local/bin"
+# Defaults to the target user's ~/.local/bin (which is on PATH). The home
+# directory comes from facts because lookups run on the controller: an env
+# lookup would name the controller's home under `make push`.
+pass_cli_install_dir: "{{ ansible_facts['user_dir'] }}/.local/bin"
 
 # Official installer script URL.
 pass_cli_install_script_url: https://proton.me/download/pass-cli/install.sh
