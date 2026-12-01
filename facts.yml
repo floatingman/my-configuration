@@ -1,10 +1,14 @@
 ---
-- hosts: all
+- name: Dump ansible facts
+  hosts: all
   tasks:
     - name: Print ansible_facts
-      debug:
+      ansible.builtin.debug:
         var: ansible_facts
     - name: Save ansible_facts to /tmp/ansible_facts.json
-      copy:
+      # 0600: the dump carries the environment of the session that ran the
+      # playbook, API tokens included.
+      ansible.builtin.copy:
         content: "{{ ansible_facts | to_nice_json }}"
         dest: /tmp/ansible_facts.json
+        mode: "0600"
