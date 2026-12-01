@@ -2,9 +2,6 @@
 - name: Dump ansible facts
   hosts: all
   tasks:
-    - name: Print ansible_facts
-      ansible.builtin.debug:
-        var: ansible_facts
     - name: Collect ansible_facts on the controller
       # Delegated, so the file lands on the controller; ansible_facts and
       # inventory_hostname stay the target's. Per-host file names once more
