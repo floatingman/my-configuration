@@ -141,7 +141,7 @@ ai_orca_enabled: false            # Install Orca desktop app (AI orchestrator, A
 
 # Proton Pass CLI (installed per-user via the official installer script)
 # pass_cli_channel: beta      # beta | stable  (beta enables release-track switching)
-# pass_cli_install_dir: "{{ lookup('env','HOME') }}/.local/bin"   # user-writable; required for self-update & track switching (facts aren't gathered, so use the HOME lookup)
+# pass_cli_install_dir: "{{ ansible_facts['user_dir'] }}/.local/bin"   # user-writable; required for self-update & track switching
 
 # vidsummarizer (local YouTube transcript/summary pipeline; per-user under ~/Documents,
 # see roles/vidsummarizer/README.md for how to bump the pinned release tag)
