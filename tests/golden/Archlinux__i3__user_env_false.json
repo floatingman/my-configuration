@@ -255,14 +255,6 @@
       "source": "i3"
     },
     {
-      "role": "clouddrive",
-      "tags": [
-        "clouddrive"
-      ],
-      "condition": "_is_arch or _is_fedora",
-      "source": "i3"
-    },
-    {
       "role": "pass",
       "tags": [
         "pass"

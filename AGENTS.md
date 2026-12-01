@@ -156,7 +156,7 @@ Default in the role's `defaults/main.yml`; machine value in `group_vars/all/loca
 
 ### Remove a retired role's machine artifacts
 
-`bedrock-removal.yml` at the repo root is a standalone one-off teardown playbook for the removed `bedrock` role (not generated, not in `profiles/`, exempt from `check-sync`). Run it once per machine that ever had the role — per machine with the header's `ansible-playbook -i inventory/localhost.yml` command, or fleet-wide from the controller with `make run PLAYBOOK=bedrock-removal.yml [LIMIT=<host|group>]` — then delete the file; usage is in its header and `README.md` ("Removing the retired bedrock setup"). Future role removals can follow the same pattern instead of a teardown role.
+`bedrock-removal.yml` at the repo root is a standalone one-off teardown playbook for the removed `bedrock` role (not generated, not in `profiles/`, exempt from `check-sync`). Run it once per machine that ever had the role — per machine with the header's `ansible-playbook -i inventory/localhost.yml` command, or fleet-wide from the controller with `make run PLAYBOOK=bedrock-removal.yml [LIMIT=<host|group>]` — then delete the file; usage is in its header and `README.md` ("Removing the retired bedrock setup"). Future role removals can follow the same pattern instead of a teardown role. `clouddrive-removal.yml` does the same for the removed `clouddrive` role (README: "Removing the retired Synology Drive setup").
 
 ## Windows subtree
 
