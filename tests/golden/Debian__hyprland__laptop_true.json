@@ -296,14 +296,6 @@
       "source": "hyprland"
     },
     {
-      "role": "clouddrive",
-      "tags": [
-        "clouddrive"
-      ],
-      "condition": "_is_arch or _is_fedora",
-      "source": "hyprland"
-    },
-    {
       "role": "pass",
       "tags": [
         "pass"

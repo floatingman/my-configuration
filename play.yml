@@ -636,22 +636,6 @@
           vars:
             _resilience_role: clipboard
           tags: always
-    - name: Resilient role wrapper for clouddrive
-      block:
-        - name: Run role clouddrive
-          ansible.builtin.import_role:
-            name: clouddrive
-          when: _is_arch or _is_fedora
-          tags: ["clouddrive"]
-      rescue:
-        - name: Record failure of role clouddrive
-          ansible.builtin.include_tasks:
-            file: tasks/resilience/record-role-failure.yml
-            apply:
-              tags: always
-          vars:
-            _resilience_role: clouddrive
-          tags: always
     - name: Resilient role wrapper for pass
       block:
         - name: Run role pass

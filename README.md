@@ -686,3 +686,30 @@ role's `bedrock_install_dir` must add
 `-e bedrock_install_dir=/custom/path` to the command on the first run; see
 the header of `bedrock-removal.yml` for the full contract. Once every
 machine is cleaned up, delete `bedrock-removal.yml` from the repo.
+
+## Removing the retired Synology Drive setup
+
+The `clouddrive` role (Synology Drive client: AUR package on Arch, the vendor
+deb extracted on Fedora, optional battery power gate) was removed from
+`profiles/`; machines that ever ran it keep its artifacts: the client itself,
+the power-gate udev rule, gate script and user unit, the XDG autostart entry
+and, on Fedora, the staged deb under `/var/tmp`. `clouddrive-removal.yml` at
+the repo root is a one-off playbook that undoes all of it. It is idempotent
+and safe on machines that never ran the role; system paths need sudo, so add
+`--ask-become-pass` unless yours is passwordless:
+
+```sh
+git pull
+ansible-playbook -i inventory/localhost.yml clouddrive-removal.yml \
+    -e ansible_python_interpreter=/usr/bin/python3
+# or fleet-wide from the controller: make run PLAYBOOK=clouddrive-removal.yml [LIMIT=<host|group>]
+```
+
+It leaves your data alone: the sync folder `~/SynologyDrive` and the client
+state under `~/.SynologyDrive/data` (database, session, logs) stay in place,
+as do the Fedora runtime libraries the role installed (shared system
+packages). Delete them yourself once you no longer need them, and drop the
+now-unused `clouddrive_stop_on_battery` key from `group_vars/all/local.yml`.
+Windows machines are not covered: uninstall Synology Drive Client there by
+hand. Once every machine is cleaned up, delete `clouddrive-removal.yml` from
+the repo.
