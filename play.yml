@@ -6,8 +6,8 @@
 # To regenerate, run: make generate-playbook
 # ---------------------------------------------------------------------------
 
-- name: Configure localhost
-  hosts: localhost
+- name: Configure machines
+  hosts: all
 
   pre_tasks:
     - name: Initialize resilience failure collection
@@ -45,6 +45,7 @@
       register: _manifest_result
       changed_when: false
       check_mode: false
+      delegate_to: localhost
       tags: always
 
     - name: Set profile facts from resolved manifest
@@ -634,22 +635,6 @@
               tags: always
           vars:
             _resilience_role: clipboard
-          tags: always
-    - name: Resilient role wrapper for clouddrive
-      block:
-        - name: Run role clouddrive
-          ansible.builtin.import_role:
-            name: clouddrive
-          when: _is_arch or _is_fedora
-          tags: ["clouddrive"]
-      rescue:
-        - name: Record failure of role clouddrive
-          ansible.builtin.include_tasks:
-            file: tasks/resilience/record-role-failure.yml
-            apply:
-              tags: always
-          vars:
-            _resilience_role: clouddrive
           tags: always
     - name: Resilient role wrapper for pass
       block:

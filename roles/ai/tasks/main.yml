@@ -36,6 +36,9 @@
   register: ai_user_bin_dir_real
   changed_when: false
   failed_when: false
+  # Runs in check mode too: the assert below needs the real path, not an empty
+  # probe result.
+  check_mode: false
 
 - name: Assert ai_user_bin_dir resolves under the primary user's home
   ansible.builtin.assert:

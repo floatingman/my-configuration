@@ -11,7 +11,9 @@
 #
 # Variables (all optional; see README section "Error resilience"):
 #   resilience_report_path - where the end-of-run report is written
-#     (default: ~/.cache/my-configuration/failures.json)
+#     (default: ~/.cache/my-configuration/failures.json, or
+#     failures.<host>.json when the play targets several hosts, so hosts
+#     that share a home directory do not clobber each other's report)
 
 - name: Start the run with an empty resilience failure collector
   ansible.builtin.set_fact:
@@ -19,7 +21,10 @@
 
 - name: Remove the failure report from previous runs
   ansible.builtin.file:
-    path: "{{ resilience_report_path | default(lookup('env', 'HOME') ~ '/.cache/my-configuration/failures.json') }}"
+    path: >-
+      {{ resilience_report_path if resilience_report_path is defined
+      else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
+      ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json' }}
     state: absent
   # Real deletion even under --check: a simulated delete would let a stale
   # report survive an aborted check run and mislead `make rerun-failed`.

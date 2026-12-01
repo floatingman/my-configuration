@@ -6,11 +6,22 @@
 #
 # Idempotency: get_url uses a conditional GET to /tmp, and copy compares
 # content, so runs are cheap and only report changed on a real update.
+# Check mode: the download is simulated and /tmp/hey_linux_amd64 never
+# appears, so the install skips on hosts where the artifact is absent (same
+# guard as the vidsummarizer role); a real run downloads it first.
 - name: Fetch hey release binary
   ansible.builtin.get_url:
     url: "{{ shell_hey_url }}"
     dest: /tmp/hey_linux_amd64
     mode: '0755'
+  tags:
+    - shell
+    - hey
+
+- name: Check whether the hey artifact has been downloaded
+  ansible.builtin.stat:
+    path: /tmp/hey_linux_amd64
+  register: shell_hey_artifact_stat
   tags:
     - shell
     - hey
@@ -24,7 +35,11 @@
   become: true
   # Debian gets hey via the external `binaries` role instead (same URL), so
   # skip there to avoid a double install; every other OS uses this task.
-  when: ansible_facts['os_family'] != 'Debian'
+  # The artifact check keeps --check runs green: the simulated download never
+  # creates /tmp/hey_linux_amd64, and real runs always have it by this point.
+  when:
+    - ansible_facts['os_family'] != 'Debian'
+    - not (ansible_check_mode and not shell_hey_artifact_stat.stat.exists)
   tags:
     - shell
     - hey

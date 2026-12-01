@@ -89,10 +89,10 @@
 
 - name: Remove stale aws-vault pin from user .tool-versions
   ansible.builtin.lineinfile:
-    # ansible.cfg sets inject_facts_as_vars=false, so ansible_user_dir is
-    # undefined; read HOME from the controller env (correct for the local
-    # connection this playbook always runs under — see pass_cli defaults).
-    path: "{{ lookup('env', 'HOME') }}/.tool-versions"
+    # Target home from facts: lookups run on the controller, so an env HOME
+    # lookup would name the controller's home under `make push`
+    # (inject_facts_as_vars=false keeps ansible_user_dir undefined).
+    path: "{{ ansible_facts['user_dir'] }}/.tool-versions"
     regexp: "^aws-vault\\s"
     state: absent
   tags:

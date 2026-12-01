@@ -28,7 +28,6 @@ laptop: false # No power mgmt or trackpad config on servers
 # laptop_charge_start_threshold: 80          # charge thresholds for batteries exposing sysfs files
 # laptop_charge_stop_threshold: 90           # (Framework uses ectool; the TLP backend has its own conf)
 # laptop_wifi_powersave: true                # iwlwifi power saving (tuned backend only)
-# clouddrive_stop_on_battery: true           # stop Synology Drive on battery (udev power gate + user unit)
 # syncthing_enable_service: true           # start the per-user syncthing unit at login (hosts without syncthingtray)
 # regdomain: "US"           # Uncomment to set WiFi regulatory domain (ISO 3166-1 alpha-2 country code); required when a wireless adapter is present
 
@@ -130,14 +129,15 @@ ai_orca_enabled: false            # Install Orca desktop app (AI orchestrator, A
 
 # Proton Pass CLI (installed per-user via the official installer script)
 # pass_cli_channel: beta      # beta | stable  (beta enables release-track switching)
-# pass_cli_install_dir: "{{ lookup('env','HOME') }}/.local/bin"   # user-writable; required for self-update & track switching (facts aren't gathered, so use the HOME lookup)
+# pass_cli_install_dir: "{{ ansible_facts['user_dir'] }}/.local/bin"   # user-writable; required for self-update & track switching
 
 # vidsummarizer (local YouTube transcript/summary pipeline; per-user under ~/Documents,
 # see roles/vidsummarizer/README.md for how to bump the pinned release tag)
 # vidsummarizer_version: "3.0.0"   # pinned release tag, no leading 'v' (assets of pre-3.0.0 tags were named yt-pipeline)
-# vidsummarizer_install_dir: "{{ lookup('env','HOME') }}/Documents/vidsummarizer"
+# vidsummarizer_install_dir: "{{ ansible_facts['user_dir'] }}/Documents/vidsummarizer"
 
 # Error resilience (see README "Error resilience"): where the end-of-run
 # failure report is written. `make rerun-failed` reads it to re-run only the
-# roles that failed.
+# roles that failed, resolving the value in plain Python without facts, so
+# keep the HOME lookup in this one.
 # resilience_report_path: "{{ lookup('env','HOME') }}/.cache/my-configuration/failures.json"

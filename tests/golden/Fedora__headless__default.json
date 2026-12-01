@@ -295,14 +295,6 @@
       "source": "headless"
     },
     {
-      "role": "clouddrive",
-      "tags": [
-        "clouddrive"
-      ],
-      "condition": "_is_arch or _is_fedora",
-      "source": "headless"
-    },
-    {
       "role": "pass",
       "tags": [
         "pass"

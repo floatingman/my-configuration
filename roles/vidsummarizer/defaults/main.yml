@@ -39,10 +39,7 @@ vidsummarizer_asset_name: "vidsummarizer"
 vidsummarizer_release_url: "https://github.com/{{ vidsummarizer_repo }}/releases/download/v{{ vidsummarizer_version }}/{{ vidsummarizer_asset_name }}"
 
 # Install directory (the binary lands at <dir>/<asset_name>, i.e.
-# ~/Documents/vidsummarizer/vidsummarizer). The playbook does not expose
-# ansible_user_dir (facts are reachable only via ansible_facts, and home-dir
-# magic variables are undefined on the local connection), so the home
-# directory is read from the controller environment — correct for the local
-# connection (`-i localhost`) this playbook always runs under (same pattern
-# as pass_cli_install_dir).
-vidsummarizer_install_dir: "{{ lookup('env', 'HOME') }}/Documents/vidsummarizer"
+# ~/Documents/vidsummarizer/vidsummarizer). The home directory comes from
+# facts because lookups run on the controller: an env lookup would name the
+# controller's home under `make push` (same pattern as pass_cli_install_dir).
+vidsummarizer_install_dir: "{{ ansible_facts['user_dir'] }}/Documents/vidsummarizer"

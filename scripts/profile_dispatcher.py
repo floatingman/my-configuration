@@ -3049,8 +3049,8 @@ def _write_merged_playbook(
         f.write("# ---------------------------------------------------------------------------\n\n")
 
         # Write play definition
-        f.write("- name: Configure localhost\n")
-        f.write("  hosts: localhost\n\n")
+        f.write("- name: Configure machines\n")
+        f.write("  hosts: all\n\n")
 
         # Write pre_tasks
         f.write("  pre_tasks:\n")
@@ -3085,6 +3085,11 @@ def _write_merged_playbook(
         f.write("      register: _manifest_result\n")
         f.write("      changed_when: false\n")
         f.write("      check_mode: false\n")
+        # Controller-side on purpose: profiles/ and scripts/profile_dispatcher.py
+        # exist only where ansible-playbook runs. Delegation changes where the
+        # command executes, not whose variables and facts template it, so each
+        # host still resolves its own manifest.
+        f.write("      delegate_to: localhost\n")
         f.write("      tags: always\n\n")
 
         f.write('    - name: Set profile facts from resolved manifest\n')

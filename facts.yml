@@ -1,10 +1,13 @@
 ---
-- hosts: localhost
+- name: Dump ansible facts
+  hosts: all
   tasks:
-    - name: Print ansible_facts
-      debug:
-        var: ansible_facts
-    - name: Save ansible_facts to /tmp/ansible_facts.json
-      copy:
+    - name: Collect ansible_facts on the controller
+      # Delegated, so the file lands on the controller; ansible_facts and
+      # inventory_hostname stay the target's. Per-host file names once more
+      # than one host is in the run. 0600: the environment, tokens included.
+      ansible.builtin.copy:
         content: "{{ ansible_facts | to_nice_json }}"
-        dest: /tmp/ansible_facts.json
+        dest: "/tmp/ansible_facts{{ '.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '' }}.json"
+        mode: "0600"
+      delegate_to: localhost

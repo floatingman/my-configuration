@@ -255,14 +255,6 @@
       "source": "gnome"
     },
     {
-      "role": "clouddrive",
-      "tags": [
-        "clouddrive"
-      ],
-      "condition": "_is_arch or _is_fedora",
-      "source": "gnome"
-    },
-    {
       "role": "pass",
       "tags": [
         "pass"

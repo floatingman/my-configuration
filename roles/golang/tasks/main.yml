@@ -4,12 +4,15 @@
     path: "{{ golang_install_dir }}/bin/go"
   register: golang_binary_stat
 
+# The probe runs in check mode too: a dry run must see the real version, or it
+# plans a reinstall whose download it only simulates.
 - name: Check installed Go version
   ansible.builtin.command:
     cmd: "{{ golang_install_dir }}/bin/go version"
   register: golang_current_version
   when: golang_binary_stat.stat.exists
   changed_when: false
+  check_mode: false
 
 - name: Install Go from upstream tarball
   when: >
@@ -22,6 +25,12 @@
         url: "https://go.dev/dl/go{{ golang_version }}.linux-{{ golang_arch }}.tar.gz"
         dest: "/tmp/go{{ golang_version }}.linux-{{ golang_arch }}.tar.gz"
         mode: "0644"
+      # Check mode only simulates the download, so extraction must wait for a
+      # real run to produce the tarball.
+    - name: Check whether the Go tarball has been downloaded
+      ansible.builtin.stat:
+        path: "/tmp/go{{ golang_version }}.linux-{{ golang_arch }}.tar.gz"
+      register: golang_tarball_stat
 
     - name: Remove existing Go installation
       ansible.builtin.file:
@@ -33,6 +42,7 @@
         src: "/tmp/go{{ golang_version }}.linux-{{ golang_arch }}.tar.gz"
         dest: /usr/local
         remote_src: true
+      when: not (ansible_check_mode and not golang_tarball_stat.stat.exists)
 
     - name: Clean up tarball
       ansible.builtin.file:

@@ -541,14 +541,6 @@ properties:
         source: winget
 
     - resource: Microsoft.WinGet.DSC/WinGetPackage
-      id: synology-driveclient
-      directives:
-        description: Install Synology.DriveClient
-      settings:
-        id: Synology.DriveClient
-        source: winget
-
-    - resource: Microsoft.WinGet.DSC/WinGetPackage
       id: germancoding-synctrayzor
       directives:
         description: Install GermanCoding.SyncTrayzor

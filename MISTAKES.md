@@ -69,6 +69,10 @@ the guard itself responsible for idempotency.
 binary is replaced and `--version` succeeds; a clean rerun still skips
 the download entirely.
 
+**Later:** the shell role's hey tasks shipped the same pattern (copy from a
+/tmp artifact that check mode never produces), confirmed on Arch and Fedora
+hosts; guarded identically with a stat check on 2026-11-30.
+
 ### [2026-10-14] Recursive mode "2775" put setgid on Rust toolchain files
 
 **Mistake:** The rust role set `mode: "2775"` with `recurse: true` on
@@ -89,3 +93,115 @@ files, so rerunning the playbook heals hosts broken by the old mode.
 **Verification:** `rustc --version` works as a non-root user after the role
 runs; `find /opt/rust -type f -perm /6000` returns nothing; `find /opt/rust
 -type d -perm /2000` still lists the directories.
+
+### [2026-11-30] hosts: all silently matched no hosts on `-i localhost` runs
+
+**Mistake:** Changed the generated play to `hosts: all` while `make
+configure`, `first-boot`, `profile-*`, the CI fresh-install workflow and the
+teardown headers kept `-i localhost`. ansible-core's implicit localhost does
+not match `all`, so every one of those runs printed "skipping: no hosts
+matched" and exited 0: a silent no-op that looked green.
+**Root cause:** Assumed the implicit localhost joins the `all` group; it does
+not (ansible warns about it in --syntax-check output, which was missed). The
+ad-hoc `-i localhost,` list matches `all` but connects over SSH, so it is not
+a drop-in either.
+**Prevention:** When a play's target pattern changes, smoke every inventory
+path with `--list-hosts` and one real task run before trusting exit codes,
+and grep all `-i` call sites (Makefile, CI, docs) for the same pattern.
+Standalone local runs must target a real inventory host:
+`inventory/localhost.yml`. Flag plumbing (LIMIT/--limit and friends) can only
+be proven against a multi-host inventory: with one host, `--limit` is a no-op
+and a dropped flag is invisible.
+**Verification:** `ansible-playbook -i inventory/localhost.yml play.yml
+--list-hosts` lists localhost; `make configure TAGS=shell ANSIBLE_EXTRA=--check`
+runs tasks again (recap ok>0, rc 0).
+
+### [2026-11-30] A handler wrapping a block cannot be notified
+
+**Mistake:** Defined the gpu_drivers NVIDIA handler as a named `block:` holding
+two handler tasks and notified it by that name. Its `when` also referenced a
+variable the role never sets (`_drivers_to_install`).
+**Root cause:** `notify` resolves against handler names and `listen` topics
+only; a block contributes just its inner tasks, so the outer name matched
+nothing and the handler had never run. ansible-core 2.22 turns a missing
+handler into a run-aborting error (`ERROR_ON_MISSING_HANDLER`, default true).
+The error prints after the skipping hosts and before the changed host's own
+line, so the guilty host is the one missing from the output.
+**Prevention:** One flat handler per step; several steps on one topic use
+`listen:` and run in definition order. Check every handler `when` against what
+the role's tasks actually set. After an ansible-core upgrade, audit `notify`
+targets against handler names before a full run.
+**Verification:** A check-mode probe that notifies the topic prints
+`RUNNING HANDLER` for every step; a non-NVIDIA driver list skips both.
+
+### [2026-11-30] Read-only probes and staging consumers break only in check mode
+
+**Mistake:** Fixed the hey check-mode failure tag by tag (`TAGS=shell` green)
+and treated dry runs as clean; the first full `make push ANSIBLE_EXTRA=--check`
+then failed in seven roles (cursor-theme, kubernetes, golang, ai, editors,
+pass_cli, plus the external asdf and binaries roles).
+**Root cause:** Three habits that never matter in a real run. Probes written
+as plain `command`/`uri` tasks are skipped in check mode, so the next task
+asserts on an empty path, indexes `[0]` of an empty list, or reads `.content`
+of a skipped dict. Consumers of a download or staging directory (`unarchive`,
+`copy remote_src`, `file` mode) fail when the producing task was only
+simulated. `unarchive` without `remote_src: true` reads the archive on the
+controller, which only works while controller and target are one machine.
+**Prevention:** Give every read-only probe `check_mode: false` (with
+`changed_when: false`). After a download or directory-creating task, gate
+consumers on `stat` evidence: `not (ansible_check_mode and not
+<stat>.stat.exists)`. Use `remote_src: true` for anything downloaded on the
+target. Prove dry-run safety with one full `--check` run over the fleet,
+reading its resilience report; per-tag runs prove nothing.
+**Verification:** `make push LIMIT=<hosts> ANSIBLE_EXTRA=--check` ends with
+`rescued=0` for local roles, and `failures.<host>.json` names only the
+external roles.
+
+### [2026-11-30] Accepted a check-mode probe where every case printed `skipping`
+
+**Mistake:** Proved a fixed handler with three check-mode probe cases that all
+printed `skipping`, and reported it green; the verbose rerun showed the
+positive case was skipped by a false `when`.
+**Root cause:** In check mode a passing task and a condition-false task look
+identical, and `-e key=value` hands over a string, so the condition under test
+never saw the list shape the role produces.
+**Prevention:** A positive/negative probe pair must differ observably: rerun
+with `-v` and confirm the positive case's skip reason is check mode while the
+negative case's is the condition. Feed structured inputs as JSON
+(`-e '{"k": [...]}'`).
+**Verification:** `-v` shows `"skip_reason": "Conditional result was False"`
+only for the negative case.
+
+### [2026-11-30] Exported `ANSIBLE_ROLES_PATH` redirected `make install` to a scratch dir
+
+**Mistake:** Tested patched copies of two external roles by exporting
+`ANSIBLE_ROLES_PATH=<scratch>:...` in the shell, then later ran `make install`
+in the same shell. It exited 0 and printed "installed successfully", but the
+roles landed in the scratch dir and `~/.ansible/roles` kept the old code.
+**Root cause:** `ANSIBLE_ROLES_PATH` overrides the roles path for every later
+Ansible command in that shell, `ansible-galaxy install` writes into the first
+`roles_path` entry, and its output never names the destination.
+**Prevention:** Scope the override to the single command
+(`ANSIBLE_ROLES_PATH=... make push ...`), never `export` it, and verify an
+install by the installed content, not the exit code.
+**Verification:** `ansible-config dump` lists `DEFAULT_ROLES_PATH(default)`
+with no `env:` source before `make install`; afterwards
+`~/.ansible/roles/<role>` contains the expected change.
+
+### [2026-11-30] Rewrote a HOME lookup that a plain-Python reader depends on
+
+**Mistake:** Treated every `lookup('env','HOME')` in variable examples as the
+stale "controller home" form: the `resilience_report_path` example in the
+`host_vars` templates became `ansible_facts['user_dir']` with a note that
+`make rerun-failed` reads it.
+**Root cause:** `scripts/rerun_failed.py` resolves that one variable outside
+Ansible, from `group_vars` only, and expands just the HOME-lookup idiom. Any
+other Jinja makes it fall back to the default report path, so the rerun can
+read a different report than the run wrote.
+**Prevention:** Before switching a lookup to facts, check who else reads the
+variable (`git grep <name> -- scripts Makefile`). `resilience_report_path`
+keeps the HOME lookup and lives in `group_vars`, not `host_vars`.
+**Verification:** With the override in `group_vars/all/local.yml`,
+`python3 -c "import sys; sys.path.insert(0, 'scripts'); import rerun_failed as
+r; print(r.report_path_from_group_vars())"` prints the overridden path and no
+"unsupported Jinja" note.

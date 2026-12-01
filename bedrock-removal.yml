@@ -5,8 +5,9 @@
 # artifacts. Run it ONCE on every machine that ever ran the role:
 #
 #     git pull
-#     ansible-playbook -i localhost bedrock-removal.yml \
+#     ansible-playbook -i inventory/localhost.yml bedrock-removal.yml \
 #         -e ansible_python_interpreter=/usr/bin/python3
+# Fleet run instead: make run PLAYBOOK=bedrock-removal.yml LIMIT=<host>
 #
 # Machines that overrode the retired role's bedrock_install_dir must add
 #     -e bedrock_install_dir=/custom/path
@@ -32,13 +33,15 @@
 # run reports changed=0, so it is safe on machines that never ran the role.
 
 - name: Remove bedrock role artifacts
-  hosts: localhost
-  connection: local
-  gather_facts: false
+  hosts: all
+  gather_facts: true
   vars:
+    # Lookups run on the controller, so an env HOME lookup would name the
+    # controller's home under a fleet run; facts carry the target user's.
+    _home: "{{ ansible_facts['user_dir'] }}"
     # Same default as the retired role's bedrock_install_dir; see the header
     # for the override contract.
-    bedrock_install_dir: "{{ lookup('env', 'HOME') }}/.local/bin"
+    bedrock_install_dir: "{{ _home }}/.local/bin"
 
   tasks:
     - name: Remove bedrock CLI binary
@@ -48,7 +51,7 @@
 
     - name: Remove bedrock tool caches
       ansible.builtin.file:
-        path: "{{ lookup('env', 'HOME') }}/{{ item }}"
+        path: "{{ _home }}/{{ item }}"
         state: absent
       loop:
         - .cache/bedrock
@@ -58,7 +61,7 @@
 
     - name: Stat AWS config file
       ansible.builtin.stat:
-        path: "{{ lookup('env', 'HOME') }}/.aws/config"
+        path: "{{ _home }}/.aws/config"
       register: bedrock_rm_aws_stat
 
     # Exit-code probes, modeled on the retired role's profile detection: file
@@ -73,7 +76,7 @@
           - >-
             $0 ~ /^[[:space:]]*\[profile bedrock\][[:space:]]*$/ { found = 1 }
             END { exit !found }
-          - "{{ lookup('env', 'HOME') }}/.aws/config"
+          - "{{ _home }}/.aws/config"
       register: bedrock_rm_section_probe
       check_mode: false
       changed_when: false
@@ -86,7 +89,7 @@
           - >-
             $0 ~ /^# BEGIN ANSIBLE MANAGED BLOCK bedrock sso[[:space:]]*$/ { found = 1 }
             END { exit !found }
-          - "{{ lookup('env', 'HOME') }}/.aws/config"
+          - "{{ _home }}/.aws/config"
       register: bedrock_rm_block_probe
       check_mode: false
       changed_when: false
@@ -101,8 +104,8 @@
     # company-private values as the tasks below.
     - name: Back up AWS config before first change
       ansible.builtin.copy:
-        src: "{{ lookup('env', 'HOME') }}/.aws/config"
-        dest: "{{ lookup('env', 'HOME') }}/.aws/config.bedrock-rm.bak"
+        src: "{{ _home }}/.aws/config"
+        dest: "{{ _home }}/.aws/config.bedrock-rm.bak"
         remote_src: true
         mode: preserve
         force: false
@@ -116,7 +119,7 @@
     # id) out of --diff output, matching the retired role's write task.
     - name: Remove role-managed SSO block from AWS config
       ansible.builtin.blockinfile:
-        path: "{{ lookup('env', 'HOME') }}/.aws/config"
+        path: "{{ _home }}/.aws/config"
         marker: "# {mark} ANSIBLE MANAGED BLOCK bedrock sso"
         state: absent
       no_log: true
@@ -135,8 +138,8 @@
     - name: Remove the bedrock profile section from AWS config
       ansible.builtin.shell: |
         set -euo pipefail
-        cfg="{{ lookup('env', 'HOME') }}/.aws/config"
-        tmp="{{ lookup('env', 'HOME') }}/.aws/config.bedrock-rm"
+        cfg="{{ _home }}/.aws/config"
+        tmp="{{ _home }}/.aws/config.bedrock-rm"
         before=$(sha256sum "$cfg" | cut -d' ' -f1)
         awk '$0 ~ /^[[:space:]]*\[profile bedrock\][[:space:]]*$/ { in_bedrock = 1; next }
              $0 ~ /^[[:space:]]*\[/ { in_bedrock = 0 }
@@ -157,12 +160,12 @@
 
     - name: Stat pi settings file
       ansible.builtin.stat:
-        path: "{{ lookup('env', 'HOME') }}/.pi/agent/settings.json"
+        path: "{{ _home }}/.pi/agent/settings.json"
       register: bedrock_rm_pi_stat
 
     - name: Read pi settings file
       ansible.builtin.slurp:
-        path: "{{ lookup('env', 'HOME') }}/.pi/agent/settings.json"
+        path: "{{ _home }}/.pi/agent/settings.json"
       register: bedrock_rm_pi_raw
       changed_when: false
       when: bedrock_rm_pi_stat.stat.exists
@@ -183,7 +186,7 @@
 
     - name: Write pi settings without Bedrock defaults
       ansible.builtin.copy:
-        dest: "{{ lookup('env', 'HOME') }}/.pi/agent/settings.json"
+        dest: "{{ _home }}/.pi/agent/settings.json"
         content: "{{ bedrock_rm_pi_settings | to_nice_json }}\n"
         mode: "{{ bedrock_rm_pi_stat.stat.mode | default('0644') }}"
       when: bedrock_rm_pi_settings is defined

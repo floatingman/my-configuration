@@ -24,7 +24,10 @@
   block:
     - name: Ensure the resilience report directory exists
       ansible.builtin.file:
-        path: "{{ (resilience_report_path | default(lookup('env', 'HOME') ~ '/.cache/my-configuration/failures.json')) | dirname }}"
+        path: >-
+          {{ (resilience_report_path if resilience_report_path is defined
+              else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
+              ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json') | dirname }}
         state: directory
         mode: "0755"
       check_mode: false
@@ -32,7 +35,10 @@
     - name: Write the resilience failure report
       ansible.builtin.copy:
         content: "{{ _resilience_report | to_nice_json }}"
-        dest: "{{ resilience_report_path | default(lookup('env', 'HOME') ~ '/.cache/my-configuration/failures.json') }}"
+        dest: >-
+          {{ resilience_report_path if resilience_report_path is defined
+          else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
+          ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json' }}
         mode: "0644"
       vars:
         # Single-expression dict: nested templated scalars keep their native
@@ -66,5 +72,7 @@
       ansible.builtin.debug:
         msg: >-
           Could not write the resilience report to
-          {{ resilience_report_path | default(lookup('env', 'HOME') ~ '/.cache/my-configuration/failures.json') }}
+          {{ resilience_report_path if resilience_report_path is defined
+          else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
+          ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json' }}
           ({{ ansible_failed_result.msg | default('unknown error') }}).

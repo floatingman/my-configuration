@@ -1,0 +1,197 @@
+---
+# One-off teardown for everything the retired `clouddrive` role set up
+# (Synology Drive client).
+#
+# The role is gone from profiles/; this playbook removes its per-machine
+# artifacts. Run it ONCE on every machine that ever ran the role:
+#
+#     git pull
+#     ansible-playbook -i inventory/localhost.yml clouddrive-removal.yml \
+#         -e ansible_python_interpreter=/usr/bin/python3
+# Fleet run instead: make run PLAYBOOK=clouddrive-removal.yml LIMIT=<host>
+#
+# System paths run per-task with become: add --ask-become-pass unless sudo
+# is passwordless. Machines that set the retired role's
+# clouddrive_stop_on_battery in group_vars/all/local.yml can delete that key
+# afterwards; the playbook needs no variable.
+#
+# then delete this file once the whole fleet is clean.
+#
+# Removes:
+#   * the client: the `synology-drive` AUR package on Arch (pacman -Rns), or
+#     the payload the role extracted from the vendor deb on Fedora
+#     (/opt/Synology, /usr/bin/synology-drive, desktop entry, hicolor icons,
+#     nautilus extensions, /usr/share/doc/synology-drive)
+#   * the deb staging directory /var/tmp/synology-drive (Fedora)
+#   * the battery power gate: /etc/systemd/user/synology-drive.service
+#     (stopped and disabled first, while the file still exists),
+#     /etc/udev/rules.d/99-synology-drive-power-gate.rules and
+#     /usr/local/bin/synology-drive-power-gate.sh
+#   * the XDG autostart entry ~/.config/autostart/synology-drive-autostart.desktop
+#   * the self-extracted client code ~/.SynologyDrive/SynologyDrive.app
+#   * a running client tree, whether unit-gated or vendor-autostarted
+#
+# Leaves your data: the sync folder ~/SynologyDrive and the client state
+# under ~/.SynologyDrive (data/, log/, cloud-connect.pid), plus the Fedora
+# runtime libraries the role installed (shared system packages). Idempotent:
+# a second run reports changed=0, and it is safe on machines that never ran
+# the role. Windows machines keep their installed client; remove it by hand.
+#
+# System paths are the vendor deb 4.2.1-20062 payload (verified against its
+# data.tar.xz), the same layout the AUR package installs on Arch.
+
+- name: Remove Synology Drive (retired clouddrive role) artifacts
+  hosts: all
+  gather_facts: true
+  vars:
+    # Lookups run on the controller, so an env HOME lookup would name the
+    # controller's home under a fleet run; facts carry the target user's.
+    _home: "{{ ansible_facts['user_dir'] }}"
+
+  tasks:
+    # --- running client ------------------------------------------------------
+
+    # The vendor-autostarted tree runs outside any unit, so stop it by
+    # pattern; TERM first, KILL only when TERM matched (cloud-drive-ui
+    # ignores SIGTERM). The pattern is the vendor binary path, so unrelated
+    # processes that merely live under the sync folder are never matched.
+    # Skipped in --check (command tasks are), hence the rc defaults below.
+    - name: Gracefully stop any running Synology Drive client
+      ansible.builtin.command: pkill -TERM -u {{ ansible_facts['user_id'] }} -f SynologyDrive.app/bin/cloud-drive
+      register: clouddrive_rm_term
+      changed_when: clouddrive_rm_term.rc | default(1) == 0
+      failed_when: (clouddrive_rm_term.rc | default(0)) not in [0, 1]
+
+    - name: Force-stop surviving Synology Drive processes
+      ansible.builtin.command: pkill -KILL -u {{ ansible_facts['user_id'] }} -f SynologyDrive.app/bin/cloud-drive
+      register: clouddrive_rm_kill
+      changed_when: clouddrive_rm_kill.rc | default(1) == 0
+      failed_when: (clouddrive_rm_kill.rc | default(0)) not in [0, 1]
+      when: clouddrive_rm_term.rc | default(1) == 0
+
+    # --- battery power gate ---------------------------------------------------
+
+    - name: Check whether the power-gated user unit is installed
+      # Disabling needs the unit file present ("Could not find the requested
+      # service" otherwise); removing the file below must not depend on it.
+      ansible.builtin.stat:
+        path: /etc/systemd/user/synology-drive.service
+      register: clouddrive_rm_unit_stat
+
+    - name: Stop and disable power-gated Synology Drive user unit
+      # Best effort: with no running user manager (no session, no lingering)
+      # systemctl --user cannot connect. The client was stopped by pattern
+      # above and the unit file goes below, so this must not abort the run.
+      ansible.builtin.systemd:
+        scope: user
+        name: synology-drive.service
+        state: stopped
+        enabled: false
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['user_uid'] }}"
+      when: clouddrive_rm_unit_stat.stat.exists
+      failed_when: false
+
+    - name: Remove enabled symlink of the power-gated user unit
+      # Covers the file-removed-before-disable edge; no-op when the disable
+      # above already took it.
+      ansible.builtin.file:
+        path: "{{ _home }}/.config/systemd/user/graphical-session.target.wants/synology-drive.service"
+        state: absent
+
+    # --- system artifacts (sudo) ----------------------------------------------
+
+    - name: Check for the installed Arch package
+      # rc 0 = installed. check_mode: false keeps --check evaluating the
+      # guard below; pacman -Q is read-only.
+      ansible.builtin.command: pacman -Q synology-drive
+      register: clouddrive_rm_pkg
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      when: ansible_facts['os_family'] == 'Archlinux'
+
+    - name: Remove the Arch package
+      # -Rns also drops dependencies the package pulled in that nothing else
+      # needs, and pacsave copies of its config files.
+      ansible.builtin.command: pacman -Rns --noconfirm synology-drive
+      become: true
+      changed_when: true
+      when:
+        - ansible_facts['os_family'] == 'Archlinux'
+        - clouddrive_rm_pkg.rc | default(1) == 0
+
+    - name: Remove Synology Drive system artifacts
+      # file state=absent is a no-op on paths that do not exist, so one loop
+      # covers every host: the Fedora deb payload, the deb staging directory,
+      # and the power gate. Parent directories are shared (nautilus extension
+      # dirs, hicolor size dirs) and stay.
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      become: true
+      loop:
+        - /opt/Synology
+        - /usr/bin/synology-drive
+        - /usr/share/applications/synology-drive.desktop
+        - /usr/share/doc/synology-drive
+        - /usr/lib/nautilus/extensions-3.0/libnautilus-drive-extension.so
+        - /usr/lib/nautilus/extensions-4/libnautilus-drive-extension-4.so
+        - /usr/lib/x86_64-linux-gnu/nautilus/extensions-4/libnautilus-drive-extension.so
+        - /usr/share/icons/hicolor/16x16/apps/synology-drive.png
+        - /usr/share/icons/hicolor/24x24/apps/synology-drive.png
+        - /usr/share/icons/hicolor/32x32/apps/synology-drive.png
+        - /usr/share/icons/hicolor/48x48/apps/synology-drive.png
+        - /usr/share/icons/hicolor/64x64/apps/synology-drive.png
+        - /usr/share/icons/hicolor/128x128/apps/synology-drive.png
+        - /usr/share/icons/hicolor/256x256/apps/synology-drive.png
+        - /usr/share/icons/hicolor/512x512/apps/synology-drive.png
+        - /var/tmp/synology-drive
+        - /etc/systemd/user/synology-drive.service
+        - /etc/udev/rules.d/99-synology-drive-power-gate.rules
+        - /usr/local/bin/synology-drive-power-gate.sh
+
+    - name: Reload udev rules
+      # Harmless no-op when the gate rule was never installed.
+      ansible.builtin.command: udevadm control --reload
+      become: true
+      changed_when: false
+
+    # --- user artifacts ---------------------------------------------------------
+
+    - name: Remove Synology Drive user artifacts
+      # The self-extracted SynologyDrive.app is pure vendor code, re-extracted
+      # on any launch; data/, log/ and cloud-connect.pid under ~/.SynologyDrive
+      # hold your state and stay.
+      ansible.builtin.file:
+        path: "{{ _home }}/{{ item }}"
+        state: absent
+      loop:
+        - .config/autostart/synology-drive-autostart.desktop
+        - .config/systemd/user/graphical-session.target.wants/synology-drive.service
+        - .SynologyDrive/SynologyDrive.app
+
+    - name: Reload user systemd config
+      # After the unit file is gone so the manager forgets the removed unit.
+      # Best effort like the stop above: no running user manager, nothing to
+      # reload, and it must not fail a finished teardown.
+      ansible.builtin.systemd:
+        scope: user
+        daemon_reload: true
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['user_uid'] }}"
+      when: clouddrive_rm_unit_stat.stat.exists
+      failed_when: false
+
+    # --- What is deliberately left behind ---------------------------------------
+
+    - name: Report intentional leftovers
+      ansible.builtin.debug:
+        msg: >-
+          Left in place: the sync folder ~/SynologyDrive and the client state
+          under ~/.SynologyDrive (data, logs, cloud-connect.pid), delete them
+          yourself once you no longer need them, and the Fedora runtime
+          libraries the role installed (shared system packages). The now-unused
+          clouddrive_stop_on_battery key can be removed from
+          group_vars/all/local.yml. On Windows, uninstall Synology Drive
+          Client by hand.
