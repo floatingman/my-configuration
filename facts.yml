@@ -5,10 +5,12 @@
     - name: Print ansible_facts
       ansible.builtin.debug:
         var: ansible_facts
-    - name: Save ansible_facts to /tmp/ansible_facts.json
-      # 0600: the dump carries the environment of the session that ran the
-      # playbook, API tokens included.
+    - name: Collect ansible_facts on the controller
+      # Delegated, so the file lands on the controller; ansible_facts and
+      # inventory_hostname stay the target's. Per-host file names once more
+      # than one host is in the run. 0600: the environment, tokens included.
       ansible.builtin.copy:
         content: "{{ ansible_facts | to_nice_json }}"
-        dest: /tmp/ansible_facts.json
+        dest: "/tmp/ansible_facts{{ '.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '' }}.json"
         mode: "0600"
+      delegate_to: localhost
