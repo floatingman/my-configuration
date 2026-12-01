@@ -204,6 +204,7 @@ base_packages:
   - dmidecode
   - fwupd
   - git
+  - google-cloud-cli
   - htop
   - man-db
   - man-pages
@@ -258,7 +259,6 @@ aur:
     - dyff-bin
     - git-quick-stats
     - gita
-    - google-cloud-cli
     - k6
     - kops-bin
     - kubeval-bin
