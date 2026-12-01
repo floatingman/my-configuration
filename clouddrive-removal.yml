@@ -116,6 +116,7 @@
       # needs, and pacsave copies of its config files.
       ansible.builtin.command: pacman -Rns --noconfirm synology-drive
       become: true
+      changed_when: true
       when:
         - ansible_facts['os_family'] == 'Archlinux'
         - clouddrive_rm_pkg.rc | default(1) == 0
