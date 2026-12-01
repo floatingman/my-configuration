@@ -79,6 +79,9 @@
       register: clouddrive_rm_unit_stat
 
     - name: Stop and disable power-gated Synology Drive user unit
+      # Best effort: with no running user manager (no session, no lingering)
+      # systemctl --user cannot connect. The client was stopped by pattern
+      # above and the unit file goes below, so this must not abort the run.
       ansible.builtin.systemd:
         scope: user
         name: synology-drive.service
@@ -87,6 +90,7 @@
       environment:
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['user_uid'] }}"
       when: clouddrive_rm_unit_stat.stat.exists
+      failed_when: false
 
     - name: Remove enabled symlink of the power-gated user unit
       # Covers the file-removed-before-disable edge; no-op when the disable
@@ -168,12 +172,15 @@
 
     - name: Reload user systemd config
       # After the unit file is gone so the manager forgets the removed unit.
+      # Best effort like the stop above: no running user manager, nothing to
+      # reload, and it must not fail a finished teardown.
       ansible.builtin.systemd:
         scope: user
         daemon_reload: true
       environment:
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['user_uid'] }}"
       when: clouddrive_rm_unit_stat.stat.exists
+      failed_when: false
 
     # --- What is deliberately left behind ---------------------------------------
 
