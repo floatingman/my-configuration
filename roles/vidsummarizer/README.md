@@ -73,13 +73,13 @@ smoke test is the verification.
 
 ## Variables
 
-| Variable                     | Default                                              | Purpose                                                       |
-| ---------------------------- | ---------------------------------------------------- | ------------------------------------------------------------- |
-| `vidsummarizer_version`      | `"3.0.0"`                                            | Pinned release tag (no leading `v`)                           |
-| `vidsummarizer_repo`         | `floatingman/vidsummarizer`                          | Upstream repo (`owner/name`)                                  |
-| `vidsummarizer_asset_name`   | `vidsummarizer`                                      | Release asset filename (`yt-pipeline` for pre-3.0.0 tags)     |
-| `vidsummarizer_release_url`  | GitHub download URL built from the three above        | Full asset URL                                                |
-| `vidsummarizer_install_dir`  | `{{ lookup('env','HOME') }}/Documents/vidsummarizer` | Install directory (binary at `<dir>/vidsummarizer`)           |
+| Variable                     | Default                                                   | Purpose                                                       |
+| ---------------------------- | --------------------------------------------------------- | ------------------------------------------------------------- |
+| `vidsummarizer_version`      | `"3.0.0"`                                                 | Pinned release tag (no leading `v`)                           |
+| `vidsummarizer_repo`         | `floatingman/vidsummarizer`                               | Upstream repo (`owner/name`)                                  |
+| `vidsummarizer_asset_name`   | `vidsummarizer`                                           | Release asset filename (`yt-pipeline` for pre-3.0.0 tags)     |
+| `vidsummarizer_release_url`  | GitHub download URL built from the three above            | Full asset URL                                                |
+| `vidsummarizer_install_dir`  | `{{ ansible_facts['user_dir'] }}/Documents/vidsummarizer` | Install directory (binary at `<dir>/vidsummarizer`)           |
 
 Machine-specific overrides go in `group_vars/all/local.yml` (commented
 examples are in `group_vars/templates/desktop.yml` and

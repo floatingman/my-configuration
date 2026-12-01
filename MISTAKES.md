@@ -187,3 +187,21 @@ install by the installed content, not the exit code.
 **Verification:** `ansible-config dump` lists `DEFAULT_ROLES_PATH(default)`
 with no `env:` source before `make install`; afterwards
 `~/.ansible/roles/<role>` contains the expected change.
+
+### [2026-11-30] Rewrote a HOME lookup that a plain-Python reader depends on
+
+**Mistake:** Treated every `lookup('env','HOME')` in variable examples as the
+stale "controller home" form: the `resilience_report_path` example in the
+`host_vars` templates became `ansible_facts['user_dir']` with a note that
+`make rerun-failed` reads it.
+**Root cause:** `scripts/rerun_failed.py` resolves that one variable outside
+Ansible, from `group_vars` only, and expands just the HOME-lookup idiom. Any
+other Jinja makes it fall back to the default report path, so the rerun can
+read a different report than the run wrote.
+**Prevention:** Before switching a lookup to facts, check who else reads the
+variable (`git grep <name> -- scripts Makefile`). `resilience_report_path`
+keeps the HOME lookup and lives in `group_vars`, not `host_vars`.
+**Verification:** With the override in `group_vars/all/local.yml`,
+`python3 -c "import sys; sys.path.insert(0, 'scripts'); import rerun_failed as
+r; print(r.report_path_from_group_vars())"` prints the overridden path and no
+"unsupported Jinja" note.

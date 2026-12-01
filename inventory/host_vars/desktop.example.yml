@@ -168,6 +168,7 @@ ai_llmfit_enabled: true           # Install llmfit (local LLM hardware-fit tool)
 # vidsummarizer_install_dir: "{{ ansible_facts['user_dir'] }}/Documents/vidsummarizer"
 
 # Error resilience (see README "Error resilience"): where the end-of-run
-# failure report is written. `make rerun-failed` reads it to re-run only the
-# roles that failed.
-# resilience_report_path: "{{ ansible_facts['user_dir'] }}/.cache/my-configuration/failures.json"
+# failure report is written. Override it in group_vars only, in the
+# HOME-lookup form shown in group_vars/all/base.yml: `make rerun-failed`
+# resolves that value in plain Python and never reads host_vars, so a value
+# set here sends the report where the rerun does not look.
