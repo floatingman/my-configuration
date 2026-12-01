@@ -587,7 +587,10 @@ masquerade as a green one.
 **Reading the error report.** Besides the console summary, every run writes
 a machine-readable report to `~/.cache/my-configuration/failures.json`
 (override with `resilience_report_path` — `make rerun-failed` reads the same
-value from `group_vars`; reports are also written for `--check` runs, tagged
+value from `group_vars`, so set it there and not in `host_vars`, and keep the
+`lookup('env','HOME')` form of the example in `group_vars/all/base.yml`: the
+rerun resolves the path in plain Python, without facts, and no other form;
+reports are also written for `--check` runs, tagged
 `check_mode: true`). Each entry records the kind (`role` or `package`), the
 role, the failing task, and the error message; packages whose AUR probe
 itself failed (network/tool trouble rather than a confirmed rename) are
