@@ -65,20 +65,56 @@ def flatten(name) -> list[str]:
     return []
 
 
+def _split(expr: str, sep: str) -> list[str]:
+    """Split a `when` expression on `sep` (`" or "`, `" and "`) at the top
+    level only: outside parentheses, brackets and quoted strings."""
+    parts, start, depth, quoted = [], 0, 0, False
+    for i, char in enumerate(expr):
+        if char == '"':
+            quoted = not quoted
+        elif not quoted:
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                depth -= 1
+            elif depth == 0 and expr.startswith(sep, i):
+                parts.append(expr[start:i])
+                start = i + len(sep)
+    parts.append(expr[start:])
+    return parts
+
+
+def _fails_on_arch(expr: str) -> bool:
+    """True when a `when` expression certainly fails on Arch: every `or`
+    branch has an `and` conjunct that compares the OS against it. Other
+    variables, `not` and membership tests may hold on Arch, so a conjunct
+    touching any of them never counts."""
+    for branch in _split(expr, " or "):
+        for conjunct in _split(branch, " and "):
+            conjunct = conjunct.strip()
+            if conjunct.startswith("(") and conjunct.endswith(")"):
+                failing = _fails_on_arch(conjunct[1:-1])
+            else:
+                failing = not re.search(r"\bnot\b", conjunct) and any(
+                    (op == "==" and system != "Archlinux")
+                    or (op == "!=" and system == "Archlinux")
+                    for op, system in _OS_COMPARISON.findall(conjunct))
+            if failing:
+                break
+        else:
+            return False
+    return True
+
+
 def runs_on_arch(conditions) -> bool:
     """False only when the AND-ed `when` conditions certainly keep the
-    guarded code off Arch. An expression with `or` has a branch that may
-    hold on Arch, so it never excludes anything."""
+    guarded code off Arch (a list form ANDs its items)."""
     if not isinstance(conditions, (list, tuple)):
         conditions = [conditions]
+    flat = []
     for cond in conditions:
-        cond = str(cond).replace("'", '"')
-        if " or " in cond:
-            continue
-        for op, system in _OS_COMPARISON.findall(cond):
-            if (op == "==" and system != "Archlinux") or (op == "!=" and system == "Archlinux"):
-                return False
-    return True
+        flat.extend(cond if isinstance(cond, (list, tuple)) else [cond])
+    return not any(_fails_on_arch(str(cond).replace("'", '"')) for cond in flat)
 
 
 def iter_tasks(node, conditions=()):
@@ -308,6 +344,27 @@ def selftest() -> int:
   ansible.builtin.package:
     name: either-os-name
   when: ansible_facts['os_family'] == "Archlinux" or ansible_facts['os_family'] == "RedHat"
+- name: task offered to Fedora or Debian only is skipped
+  ansible.builtin.package:
+    name: fedora-or-debian-name
+  when: ansible_facts['os_family'] == "RedHat" or ansible_facts['os_family'] == "Debian"
+- name: task required on Fedora and optional elsewhere is skipped
+  ansible.builtin.package:
+    name: fedora-and-option-name
+  when: ansible_facts['os_family'] == "RedHat" and (extra | default(false) or more)
+- name: Fedora as an alternative inside a required group stays checked
+  ansible.builtin.package:
+    name: either-group-name
+  when: (ansible_facts['os_family'] == "RedHat" or extra | default(false)) and enabled | default(false)
+- name: list-form when whose Fedora side is an alternative stays checked
+  ansible.builtin.package:
+    name: list-or-name
+  when:
+    - ansible_facts['os_family'] == "RedHat" or extra | default(false)
+- name: negated non-Arch gate stays checked
+  ansible.builtin.package:
+    name: negated-gate-name
+  when: not (ansible_facts['os_family'] == "RedHat" or ansible_facts['os_family'] == "Debian")
 - name: arch-guarded task stays checked
   ansible.builtin.package:
     name: arch-guarded-name
@@ -393,6 +450,7 @@ aur_fonts: []
             path.write_text(text)
         repo, aur, routed = extract(root)
         assert repo == {"realpkg", "either-os-name", "arch-guarded-name", "arch-block-name",
+                        "either-group-name", "list-or-name", "negated-gate-name",
                         "shared-file-name", "unconditional-file-name", "basepkg"}, repo
         assert aur == {"aur-only-pkg", "aurpkg"}, aur
         assert routed == {"routed-pkg"}, routed
