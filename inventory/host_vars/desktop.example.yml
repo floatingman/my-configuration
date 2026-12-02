@@ -83,6 +83,8 @@ dotfiles_config:
   # ahead of time: `chezmoi init` would otherwise open /dev/tty and fail under
   # Ansible. Every promptOnce key in the template MUST be listed here.
   data:
+    desktop:
+      enabled: true         # desktop machine: WM/DE configs via chezmoi (.chezmoiignore gate)
     pi:
       enabled: true         # pi-agent skills + settings via ~/dotfiles on this machine
       repo: "git@github.com:{{ user.githubuser }}/pi-dotfiles.git"
