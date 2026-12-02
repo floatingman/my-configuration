@@ -205,3 +205,24 @@ keeps the HOME lookup and lives in `group_vars`, not `host_vars`.
 `python3 -c "import sys; sys.path.insert(0, 'scripts'); import rerun_failed as
 r; print(r.report_path_from_group_vars())"` prints the overridden path and no
 "unsupported Jinja" note.
+
+### [2026-12-01] Liveness checker guessed Arch scope from file names
+
+**Mistake:** The Fedora series added Fedora-only package tasks and
+`*-fedora.yml` task files without touching `scripts/package_liveness.py`.
+The monthly job then reported 23 Fedora names as DEAD and flagged a
+deliberately guarded `yay` fallback as MOVED, while
+`kde/tasks/arch-debian.yml` (Arch + Debian) had been skipped as
+Debian-only by its file name, leaving 11 Arch packages unchecked.
+**Root cause:** The checker inferred "runs on Arch" from a naming
+convention (`-debian.yml`) and one Debian-only condition form, so every
+new OS or file name changed its scope silently.
+**Prevention:** Keep Arch reachability derived from the `when` chain at
+the task and at its import site (`runs_on_arch`). When adding a new
+gating form, extend that function and add a selftest case; run
+`python3 scripts/package_liveness.py --selftest` (no network) in the
+same change that adds OS-gated package tasks.
+**Verification:** `python3 scripts/package_liveness.py` reports "all
+package names alive and correctly sourced", and `--selftest` covers a
+Fedora-only task, a Fedora-only import chain, an Arch + Debian import
+site, and a name installed from either pacman or the AUR.
