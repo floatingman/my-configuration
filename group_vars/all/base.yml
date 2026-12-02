@@ -136,6 +136,9 @@ lang:
     - python-pip
     - go
 
+# asdf core version. Keep the leading "v": the role builds the GitHub release
+# download URL from it verbatim. Unset falls back to the role's stale default.
+asdf_version: "v0.20.2"
 asdf_dir: "/opt/asdf"
 asdf_user: "root"
 asdf_group: "devtools"

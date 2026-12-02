@@ -62,6 +62,9 @@ class Tool:
 # tag_prefix / var_style per entry: its URL template in base.yml and the
 # upstream's current release assets.
 MANIFEST = {
+    # Scalar carries the "v": the asdf role builds the GitHub release URL from
+    # it verbatim (releases/download/{{ asdf_version }}/...).
+    "asdf_version": Tool("asdf-vm/asdf", "v", "value"),
     "aws_vault_version": Tool("ByteNess/aws-vault", "v", "url"),
     "gh_md_toc_version": Tool("ekalinin/github-markdown-toc", "", "url"),
     "git_quick_stats_version": Tool("arzzen/git-quick-stats", "", "url"),
