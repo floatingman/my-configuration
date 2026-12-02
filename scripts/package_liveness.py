@@ -17,7 +17,8 @@ Rules:
   * a name behind pacman/package that only exists in the AUR  -> MOVED
   * a name behind kewlfft.aur that only exists in the repos   -> MOVED
   * a name one task file installs through pacman AND the AUR (whichever
-    source has it at run time) only has to exist somewhere
+    source has it at run time) only has to exist somewhere, unless a
+    task file or base.yml names one source for it
   * a name that exists nowhere                                -> DEAD
   * package GROUPS (e.g. gnome-extra) are allowlisted
 
@@ -192,18 +193,19 @@ def extract(root: Path) -> tuple[set[str], set[str], set[str]]:
                     continue  # removals reference dead names on purpose
                 (file_repo if mod in REPO_MODULES else file_aur).update(flatten(args.get("name")))
         # Same name behind pacman and the AUR in one file: the role picks
-        # the source at run time, so the name only has to exist somewhere.
-        repo_names |= file_repo
-        aur_names |= file_aur
+        # the source at run time, so that file only needs the name to exist
+        # somewhere. A task file that names one source keeps its own
+        # requirement, whichever file the name is routed in.
+        repo_names |= file_repo - file_aur
+        aur_names |= file_aur - file_repo
         routed_names |= file_repo & file_aur
-    repo_names -= routed_names
-    aur_names -= routed_names
 
     base = yaml.safe_load((root / "group_vars/all/base.yml").read_text())
     repo_names |= set(base.get("base_packages", []))
     repo_names |= set(base.get("base_fonts", []))
     aur_names |= set(base.get("aur", {}).get("packages", []))
     aur_names |= set(base.get("aur_fonts", []))
+    routed_names -= repo_names | aur_names
 
     def usable(n: str) -> bool:
         return bool(n) and "{{" not in n and "*" not in n and " " not in n
@@ -388,6 +390,22 @@ def selftest() -> int:
   kewlfft.aur.aur:
     name: routed-pkg
   when: "'routed-pkg' not in repo_names"
+- name: install shared-pkg from the repos when a repo has it
+  community.general.pacman:
+    name: shared-pkg
+  when: "'shared-pkg' in repo_names"
+- name: install shared-pkg from the AUR otherwise
+  kewlfft.aur.aur:
+    name: shared-pkg
+  when: "'shared-pkg' not in repo_names"
+- name: install fallback-pkg from the repos when a repo has it
+  community.general.pacman:
+    name: fallback-pkg
+  when: "'fallback-pkg' in repo_names"
+- name: install fallback-pkg from the AUR otherwise
+  kewlfft.aur.aur:
+    name: fallback-pkg
+  when: "'fallback-pkg' not in repo_names"
 - name: aur task
   kewlfft.aur.aur:
     name: aur-only-pkg
@@ -428,6 +446,12 @@ def selftest() -> int:
 - name: unconditional file task
   ansible.builtin.package:
     name: unconditional-file-name
+- name: install shared-pkg from the repos only
+  ansible.builtin.package:
+    name: shared-pkg
+- name: install fallback-pkg from the AUR only
+  kewlfft.aur.aur:
+    name: fallback-pkg
 """,
         "roles/ok/tasks/apt-names.yml": """\
 - name: apt file task
@@ -451,8 +475,9 @@ aur_fonts: []
         repo, aur, routed = extract(root)
         assert repo == {"realpkg", "either-os-name", "arch-guarded-name", "arch-block-name",
                         "either-group-name", "list-or-name", "negated-gate-name",
-                        "shared-file-name", "unconditional-file-name", "basepkg"}, repo
-        assert aur == {"aur-only-pkg", "aurpkg"}, aur
+                        "shared-file-name", "unconditional-file-name", "basepkg",
+                        "shared-pkg"}, repo
+        assert aur == {"aur-only-pkg", "aurpkg", "fallback-pkg"}, aur
         assert routed == {"routed-pkg"}, routed
         print("selftest ok")
         return 0
