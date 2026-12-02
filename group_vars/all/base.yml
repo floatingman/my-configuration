@@ -136,14 +136,17 @@ lang:
     - python-pip
     - go
 
+# asdf core version. Keep the leading "v": the role builds the GitHub release
+# download URL from it verbatim. Unset falls back to the role's stale default.
+asdf_version: "v0.20.2"
 asdf_dir: "/opt/asdf"
 asdf_user: "root"
 asdf_group: "devtools"
 asdf_plugins:
   - name: "awscli"
     versions:
-      - 2.43.1
-    global: 2.43.1
+      - 2.43.2
+    global: 2.43.2
   - name: "concourse"
     versions:
       - 8.3.4
@@ -174,8 +177,8 @@ asdf_plugins:
     global: 1.39.0
   - name: "nodejs"
     versions:
-      - 27.0.0-alpha.0.2.0
-    global: 27.0.0-alpha.0.2.0
+      - 26.13.1
+    global: 26.13.1
   - name: "opentofu"
     versions:
       - 1.13.11
@@ -190,8 +193,8 @@ asdf_plugins:
     global: 4.0.10
   - name: "terraform"
     versions:
-      - 1.17.2
-    global: 1.17.2
+      - 1.17.3
+    global: 1.17.3
 
 base_packages:
   - abiword

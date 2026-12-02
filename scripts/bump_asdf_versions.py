@@ -15,6 +15,10 @@ Upstream sources (audited 2026-09):
     (aws/aws-cli).
   - golang: go.dev/dl/?mode=json — golang/go publishes no GitHub releases and
     its tag listing is not newest-first.
+  - nodejs: nodejs.org/dist/index.json cross-checked against node-build —
+    nodejs/node publishes next-major alphas as plain GitHub releases that
+    /releases/latest serves, and a dist release can precede its node-build
+    definition, so the pin must be something the asdf plugin can install.
   - gcloud: unmanaged — Google publishes no queryable release feed
     (release notes live on cloud.google.com; the cloud-sdk-docker tag mirror
     stopped tracking at 427.0.0).
@@ -48,6 +52,8 @@ BASE_YML = (
 STALE_YEARS = 3
 PRERELEASE_RE = re.compile(r"(alpha|beta|rc|dev|pre|nightly)", re.IGNORECASE)
 GODEV_URL = "https://go.dev/dl/?mode=json"
+NODEJS_DIST_URL = "https://nodejs.org/dist/index.json"
+NODE_BUILD_REPO = "nodenv/node-build"  # definitions: share/node-build/<bare version>
 
 
 @dataclass(frozen=True)
@@ -78,7 +84,7 @@ MANIFEST = {
     "helm": Plugin("helm/helm", "github", "v"),
     "kubectl": Plugin("kubernetes/kubernetes", "github", "v"),
     "minikube": Plugin("kubernetes/minikube", "github", "v"),
-    "nodejs": Plugin("nodejs/node", "github", "v"),
+    "nodejs": Plugin(None, "nodejs", "v"),
     "opentofu": Plugin("opentofu/opentofu", "github", "v"),
     "packer": Plugin("hashicorp/packer", "github", "v"),
     "ruby": Plugin("ruby/ruby", "github", "v", underscore_dots=True),
@@ -145,13 +151,17 @@ def github_get(path: str, token: str | None) -> Any:
 def latest_release(repo: str, token: str | None) -> tuple[str | None, str]:
     """(tag, published_iso) for the latest stable release.
 
-    Uses /releases/latest (upstream's own stable flag), falling back to the
-    newest-first tag list with prereleases filtered out for repos that
-    publish no GitHub releases (aws/aws-cli).
+    Uses /releases/latest, skipping the release when upstream flags it (or
+    its tag reads as) a prerelease — GitHub serves flagged releases through
+    this endpoint, and nodejs/node publishes next-major alphas as plain
+    releases — then falls back to the newest-first tag list with prereleases
+    filtered out for repos that publish no GitHub releases (aws/aws-cli).
     """
     try:
         data = github_get(f"/repos/{repo}/releases/latest", token)
-        return data["tag_name"], data.get("published_at", "")
+        tag = data["tag_name"]
+        if not is_prerelease(tag) and not data.get("prerelease"):
+            return tag, data.get("published_at", "")
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise
@@ -173,9 +183,51 @@ def latest_golang(token: str | None) -> tuple[str | None, str]:
     return None, ""
 
 
+def node_build_has(version: str, token: str | None) -> bool:
+    """True when node-build carries an install definition for the version.
+
+    Definitions live at share/node-build/<bare version> on nodenv/node-build
+    and are probed through the contents API (raw.githubusercontent.com hangs
+    on TLS handshake from some networks; api.github.com does not).
+    """
+    try:
+        github_get(
+            f"/repos/{NODE_BUILD_REPO}/contents/share/node-build/{version}", token
+        )
+        return True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+
+
+def latest_nodejs(token: str | None) -> tuple[str | None, str]:
+    """Newest stable Node.js release node-build can actually install.
+
+    nodejs/node publishes next-major alphas as plain GitHub releases
+    (v27.0.0-alpha.*), which /releases/latest serves, and official dist
+    releases can precede their node-build definition (v26.14.0 hit dist
+    2026-11-30, its definition landed days later). The asdf nodejs plugin
+    installs only versions with a node-build definition, so the pin is the
+    newest dist release that has one.
+    """
+    req = urllib.request.Request(NODEJS_DIST_URL, headers={"User-Agent": "asdf-version-bot"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        releases = json.load(resp)
+    for release in releases:  # newest-first
+        version = release["version"].lstrip("v")
+        if is_prerelease(version):
+            continue
+        if node_build_has(version, token):
+            return "v" + version, release.get("date", "")
+    return None, ""
+
+
 def latest_for(plugin: Plugin, token: str | None) -> tuple[str | None, str]:
     if plugin.source == "godev":
         return latest_golang(token)
+    if plugin.source == "nodejs":
+        return latest_nodejs(token)
     assert plugin.repo is not None
     return latest_release(plugin.repo, token)
 
@@ -274,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         note = ""
         if is_stale(published):
             note = " **upstream dormant >3y — removal candidate**"
-        source = plugin.repo or "go.dev/dl"
+        source = plugin.repo or ("go.dev/dl" if plugin.source == "godev" else "nodejs.org/dist")
         try:
             new_text, old, _ = rewrite_plugin(text, name, tag_to_version(tag, plugin))
         except ValueError as exc:
