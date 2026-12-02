@@ -12,8 +12,9 @@ failure classes this project hit repeatedly on fresh machines:
 
 Rules:
   * only code that can run on Arch is read: a task whose `when` excludes
-    Arch (asserts another OS, or `!= "Archlinux"`) is skipped, and so is a
-    task file whose every import site is skipped the same way
+    Arch (asserts another OS with `==` or `in`, or leaves Archlinux out
+    with `!=` or `not in`) is skipped, and so is a task file whose every
+    import site is skipped the same way
   * a name behind pacman/package that only exists in the AUR  -> MOVED
   * a name behind kewlfft.aur that only exists in the repos   -> MOVED
   * a name one task file installs through pacman AND the AUR (whichever
@@ -50,9 +51,12 @@ IMPORT_KEYS = ("import_tasks", "include_tasks",
                "ansible.builtin.import_tasks", "ansible.builtin.include_tasks")
 BLOCK_KEYS = ("block", "rescue", "always")
 
-# OS comparisons inside a `when`: another OS asserted with `==`, or
-# Archlinux with `!=`, keeps the guarded code off Arch.
+# OS comparisons inside a `when`: another OS asserted with `==` or `in`,
+# or Archlinux excluded with `!=` or `not in`, keep the guarded code
+# off Arch.
 _OS_COMPARISON = re.compile(r'(==|!=)\s*"(Archlinux|Debian|RedHat|Fedora)"')
+_OS_MEMBERSHIP = re.compile(r'\b(in|not in)\s*\[([^\]]*)\]')
+_OTHER_SYSTEMS = {"Debian", "RedHat", "Fedora"}
 
 
 def flatten(name) -> list[str]:
@@ -85,21 +89,37 @@ def _split(expr: str, sep: str) -> list[str]:
     return parts
 
 
+def _conjunct_fails(conjunct: str) -> bool:
+    """True when one comparison with no `and`, `or` or parentheses
+    certainly fails on Arch: it asserts another system with `==` or `in`,
+    or leaves Archlinux out with `!=` or `not in`. A negation we do not
+    read (`not x`, `is not`) may hold on Arch, and so may a membership
+    list with a member we cannot read."""
+    if re.search(r"\bnot\b", re.sub(r"\bnot in\b", "in", conjunct)):
+        return False
+    for op, system in _OS_COMPARISON.findall(conjunct):
+        if (op == "==" and system != "Archlinux") or (op == "!=" and system == "Archlinux"):
+            return True
+    for op, members in _OS_MEMBERSHIP.findall(conjunct):
+        names = re.findall(r'"([^"]*)"', members)
+        if re.sub(r'"[^"]*"|[\s,]', "", members):
+            continue
+        if (op == "in" and "Archlinux" not in names and _OTHER_SYSTEMS & set(names)) \
+                or (op == "not in" and "Archlinux" in names):
+            return True
+    return False
+
+
 def _fails_on_arch(expr: str) -> bool:
     """True when a `when` expression certainly fails on Arch: every `or`
-    branch has an `and` conjunct that compares the OS against it. Other
-    variables, `not` and membership tests may hold on Arch, so a conjunct
-    touching any of them never counts."""
+    branch has an `and` conjunct that does (_conjunct_fails)."""
     for branch in _split(expr, " or "):
         for conjunct in _split(branch, " and "):
             conjunct = conjunct.strip()
             if conjunct.startswith("(") and conjunct.endswith(")"):
                 failing = _fails_on_arch(conjunct[1:-1])
             else:
-                failing = not re.search(r"\bnot\b", conjunct) and any(
-                    (op == "==" and system != "Archlinux")
-                    or (op == "!=" and system == "Archlinux")
-                    for op, system in _OS_COMPARISON.findall(conjunct))
+                failing = _conjunct_fails(conjunct)
             if failing:
                 break
         else:
@@ -367,6 +387,22 @@ def selftest() -> int:
   ansible.builtin.package:
     name: negated-gate-name
   when: not (ansible_facts['os_family'] == "RedHat" or ansible_facts['os_family'] == "Debian")
+- name: task offered to a list of other systems is skipped
+  ansible.builtin.package:
+    name: fedora-list-name
+  when: ansible_facts['os_family'] in ["RedHat", "Debian"]
+- name: task denied to a list that holds Arch is skipped
+  ansible.builtin.package:
+    name: not-in-arch-name
+  when: ansible_facts['os_family'] not in ["Archlinux", "Debian"]
+- name: task denied to a list without Arch stays checked
+  ansible.builtin.package:
+    name: not-in-others-name
+  when: ansible_facts['os_family'] not in ["RedHat", "Debian"]
+- name: task gated on a list with an unreadable member stays checked
+  ansible.builtin.package:
+    name: unreadable-list-name
+  when: ansible_facts['os_family'] in ["RedHat", other_systems]
 - name: arch-guarded task stays checked
   ansible.builtin.package:
     name: arch-guarded-name
@@ -475,6 +511,7 @@ aur_fonts: []
         repo, aur, routed = extract(root)
         assert repo == {"realpkg", "either-os-name", "arch-guarded-name", "arch-block-name",
                         "either-group-name", "list-or-name", "negated-gate-name",
+                        "not-in-others-name", "unreadable-list-name",
                         "shared-file-name", "unconditional-file-name", "basepkg",
                         "shared-pkg"}, repo
         assert aur == {"aur-only-pkg", "aurpkg", "fallback-pkg"}, aur
