@@ -9,7 +9,9 @@ docs/
 __pycache__/
 *.pyc
 
-# Real fleet inventory (hosts and per-host variables); *.example.yml stays tracked
+# Real fleet inventory (hosts, group_vars, host_vars); *.example.yml stays tracked
 inventory/hosts.yml
+inventory/group_vars/*.yml
+!inventory/group_vars/*.example.yml
 inventory/host_vars/*.yml
 !inventory/host_vars/*.example.yml

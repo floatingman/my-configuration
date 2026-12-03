@@ -1,0 +1,54 @@
+---
+# Shared group_vars template for headless server machines. Copy to
+# inventory/group_vars/servers.yml (gitignored) to apply to every host under
+# children.servers in inventory/hosts.yml (rename the file to match any other
+# group name you use).
+#
+# Precedence (lowest to highest):
+#   group_vars/all/base.yml < group_vars/all/local.yml <
+#   inventory/group_vars/<group>.yml < inventory/host_vars/<host>.yml
+#
+# Put settings shared across headless servers here; keep machine-specific
+# values (hostname, per-machine UUIDs, host-specific mounts) in
+# inventory/host_vars/<host>.yml. See inventory/host_vars/server.example.yml
+# for the full variable catalog.
+#
+# Note: standalone `make configure` reads inventory/localhost.yml, where
+# localhost belongs to no named group, so inventory/group_vars/ applies to
+# fleet runs (`make push`, `make run`) only.
+
+profile: headless
+laptop: false
+
+dotfiles_config:
+  repo_url: "https://github.com/{{ user.githubuser }}/dotfiles.git"
+  branch: main
+  data:
+    desktop:
+      enabled: false
+    pi:
+      enabled: false
+      repo: "git@github.com:{{ user.githubuser }}/pi-dotfiles.git"
+      reviewerRepo: "git@github.com:{{ user.githubuser }}/pi-reviewer.git"
+
+bluetooth:
+  disable: true
+
+ssh_config:
+  port: 22
+  enable_sshd: true
+
+networkmanager_config:
+  spoof_mac: true
+  conn_check:
+    uri: http://connectivitycheck.gstatic.com/generate_204
+    interval: 5
+    response: 204
+  wifi_wired_exclusive: false
+
+# Network shares: servers use persistent systemd .automount units (no NM gate)
+# network_shares_mode: persistent
+
+# AI Development Tools (uncomment ai_enabled to activate on all servers)
+# ai_enabled: true
+ai_orca_enabled: false

@@ -49,6 +49,10 @@ inventory/
 ├── localhost.yml              # tracked: one-host inventory for standalone runs
 ├── hosts.example.yml          # tracked: copy to hosts.yml, then add machines
 ├── hosts.yml                  # gitignored: the real fleet (hosts + groups)
+├── group_vars/
+│   ├── desktops.example.yml   # tracked template for shared desktop settings
+│   ├── servers.example.yml    # tracked template for shared server settings
+│   └── <group>.yml            # gitignored per-group variables
 └── host_vars/
     ├── desktop.example.yml    # tracked template (= group_vars/templates/desktop.yml)
     ├── server.example.yml     # tracked template (= group_vars/templates/server.yml)
@@ -57,10 +61,12 @@ inventory/
 
 ### Creating the inventory
 
-The inventory is two kinds of gitignored file: `inventory/hosts.yml`, which
-lists the machines and how to reach them, and one
-`inventory/host_vars/<host>.yml` per machine, which says how it is
-configured. Only the fleet targets (`make push`, `make run`, `make ping`,
+The inventory is up to three kinds of gitignored file: `inventory/hosts.yml`,
+which lists the machines and how to reach them, optional
+`inventory/group_vars/<group>.yml` files for settings shared by a class of
+machines (such as `desktops` or `servers`), and
+`inventory/host_vars/<host>.yml` per machine for everything unique to it.
+Only the fleet targets (`make push`, `make run`, `make ping`,
 `make inventory-graph`) read `hosts.yml`; `make configure` and the other
 standalone targets keep using the tracked one-host inventory
 `inventory/localhost.yml` and this machine alone.
@@ -74,7 +80,8 @@ cp inventory/hosts.example.yml inventory/hosts.yml
 Keep the `localhost` entry: `make push` with no `LIMIT` configures the whole
 fleet, this machine included. Then add one entry per machine under
 `all.hosts`, and put the entries into groups under `children` (any names you
-like) where you want `LIMIT=<group>` to select them:
+like) to select them with `LIMIT=<group>` or share variables through
+`inventory/group_vars/<group>.yml`:
 
 ```yaml
 ---
@@ -90,13 +97,20 @@ all:
       ansible_host: lap.example.com
       ansible_user: dnewman
       ansible_port: 2222            # only when SSH is not on 22
+    srv:
+      ansible_host: 192.0.2.20
+      ansible_user: dnewman
   children:                         # optional
-    laptops:
-      hosts:
-        lap:
     desktops:
       hosts:
         desk:
+      children:
+        laptops:
+          hosts:
+            lap:
+    servers:
+      hosts:
+        srv:
 ```
 
 The entry name is what `LIMIT=` takes and, when the machine has a
@@ -106,7 +120,26 @@ every host. So a host that needs the system Python sets
 `ansible_python_interpreter: /usr/bin/python3` itself. On Fedora it is
 required, because the dnf5 bindings exist only in the system Python.
 
-**2. Give each machine its configuration.** `inventory/host_vars/<host>.yml`
+**2. Share class settings in `group_vars` (optional).** If several desktops
+or headless servers share variables (dotfiles, bluetooth, AI toggles,
+`profile: headless`), put those in `inventory/group_vars/<group>.yml`, named
+after a group from `hosts.yml`:
+
+```sh
+cp inventory/group_vars/desktops.example.yml inventory/group_vars/desktops.yml
+cp inventory/group_vars/servers.example.yml inventory/group_vars/servers.yml
+```
+
+Precedence runs from broadest to narrowest: `group_vars/all/base.yml`, then
+`group_vars/all/local.yml`, then `inventory/group_vars/<group>.yml`, then
+`inventory/host_vars/<host>.yml`. Because named `group_vars` sit above
+`local.yml`, a shared `desktops.yml` or `servers.yml` overrides the
+controller's `local.yml` for the whole group at once, leaving each host file
+with just its own differences (`hostname`, desktop environment, hardware
+flags). Standalone `make configure` reads `inventory/localhost.yml` (which
+has no named groups), so `inventory/group_vars/` applies only to fleet runs.
+
+**3. Give each machine its configuration.** `inventory/host_vars/<host>.yml`
 plays the part `group_vars/all/local.yml` plays for a machine that runs the
 playbook from its own checkout. Where to start depends on the machine:
 
@@ -127,24 +160,25 @@ playbook from its own checkout. Where to start depends on the machine:
 
 Whichever way you start, check the result against one rule: every key in
 this checkout's `group_vars/all/local.yml` reaches every fleet host, and a
-different value for one of them goes in the machine's `host_vars` file. The
-templates make this easy because they give every key a value. A short file
-that lists only the differing keys works too, once you have gone through
-`local.yml` key by key.
+different value for one of them goes in either its `group_vars` file or its
+`host_vars` file. The templates make this easy because they give every key a
+value. A short file that lists only the differing keys works too, once you
+have gone through `local.yml` key by key.
 
 Two cases need more than an override:
 
 - A key whose *absence* gates a role (`dotfiles_config`, `goesimage`,
-  `regdomain`, `network_shares_config`) cannot be unset per host, because
-  `host_vars` only adds layers. To keep one on this machine alone, move it
-  from `group_vars/all/local.yml` into `inventory/host_vars/localhost.yml`,
-  which loads for `localhost` in both the standalone and the fleet flow.
+  `regdomain`, `network_shares_config`) cannot be unset per group or host,
+  because `group_vars` and `host_vars` only add layers. To keep one on this
+  machine alone, move it from `group_vars/all/local.yml` into
+  `inventory/host_vars/localhost.yml`, which loads for `localhost` in both
+  the standalone and the fleet flow.
 - A machine with its own sudo password: set `ansible_become_password` in its
   `host_vars` file, encrypted with `ansible-vault encrypt_string`, and add
   `ANSIBLE_EXTRA=--ask-vault-pass` to the make command. Every other host
   shares the single `--ask-become-pass` prompt.
 
-**3. Check it before the first real run.**
+**4. Check it before the first real run.**
 
 ```sh
 make inventory-graph                        # every host where you expect it

@@ -1,9 +1,9 @@
 ---
 # Copy to inventory/hosts.yml (gitignored) and replace example-host with real
 # machines. localhost stays: `make push` with no LIMIT updates the whole fleet
-# including this machine. Add children: groups to make LIMIT=group work.
-# Per-host variables go in inventory/host_vars/<host>.yml (see the *.example.yml
-# files there).
+# including this machine. Add children: groups to make LIMIT=group work and to
+# share variables via inventory/group_vars/<group>.yml. Per-host variables go
+# in inventory/host_vars/<host>.yml (see the *.example.yml files in both dirs).
 all:
   hosts:
     localhost:
@@ -11,3 +11,9 @@ all:
     example-host:
       ansible_host: 192.0.2.10      # replace
       ansible_user: dnewman         # SSH user the project created
+  # children:
+  #   desktops:
+  #     hosts:
+  #       example-host:
+  #   servers:
+  #     hosts:
