@@ -96,7 +96,7 @@ all:
     lap:
       ansible_host: lap.example.com
       ansible_user: dnewman
-      ansible_port: 2222            # only when SSH is not on 22
+      ansible_port: 2222            # port Ansible connects to (if not 22)
     srv:
       ansible_host: 192.0.2.20
       ansible_user: dnewman
@@ -119,6 +119,22 @@ one behind `make configure` is an extra var, and an extra var would override
 every host. So a host that needs the system Python sets
 `ansible_python_interpreter: /usr/bin/python3` itself. On Fedora it is
 required, because the dnf5 bindings exist only in the system Python.
+
+`ansible_port` only tells the controller where to connect; `ssh_config.port`
+controls the port the target's `sshd` listens on. If `sshd` itself listens
+on `2222`, set `ssh_config.port: 2222` in `inventory/host_vars/lap.yml` and
+preserve the rest of the template's `ssh_config` mapping (Ansible replaces
+dicts rather than merging them, so include `enable_sshd` and any `user_key`
+you use):
+
+```yaml
+ssh_config:
+  port: 2222
+  enable_sshd: true
+```
+
+If a router or port forward maps external `2222` to port `22` on the target,
+keep `ssh_config.port` at `22`.
 
 **2. Share class settings in `group_vars` (optional).** If several desktops
 or headless servers share variables (dotfiles, bluetooth, AI toggles,
@@ -158,12 +174,14 @@ playbook from its own checkout. Where to start depends on the machine:
   `group_vars/all/local.yml` is its configuration. Copy that file to
   `inventory/host_vars/<host>.yml`.
 
-Whichever way you start, check the result against one rule: every key in
-this checkout's `group_vars/all/local.yml` reaches every fleet host, and a
-different value for one of them goes in either its `group_vars` file or its
-`host_vars` file. The templates make this easy because they give every key a
-value. A short file that lists only the differing keys works too, once you
-have gone through `local.yml` key by key.
+Whichever way you start, review every key in the controller's
+`group_vars/all/local.yml`, even after copying a template: every key set
+there reaches every fleet host unless overridden in its `group_vars` or
+`host_vars` file. Optional keys are commented out in the templates (for
+example `regdomain`), so a value set in the controller's `local.yml` still
+reaches the fleet host unless you override it or move it off `local.yml`. A
+short file listing only the differing keys works too, once you have checked
+`local.yml` key by key.
 
 Two cases need more than an override:
 
