@@ -41,46 +41,192 @@ guard them.
 
 Machines provisioned by this project (key-only SSH login, `/usr/bin/python3`
 present) can be driven from one checkout instead of per machine. The real
-inventory is gitignored; tracked `*.example.yml` templates show the layout:
+fleet files are gitignored; the tracked `*.example.yml` templates and
+`localhost.yml` show the layout:
 
 ```text
 inventory/
+├── localhost.yml              # tracked: one-host inventory for standalone runs
 ├── hosts.example.yml          # tracked: copy to hosts.yml, then add machines
 ├── hosts.yml                  # gitignored: the real fleet (hosts + groups)
+├── group_vars/
+│   ├── desktops.example.yml   # tracked template for shared desktop settings
+│   ├── servers.example.yml    # tracked template for shared server settings
+│   └── <group>.yml            # gitignored per-group variables
 └── host_vars/
     ├── desktop.example.yml    # tracked template (= group_vars/templates/desktop.yml)
     ├── server.example.yml     # tracked template (= group_vars/templates/server.yml)
     └── <host>.yml             # gitignored per-host variables
 ```
 
+### Creating the inventory
+
+The inventory is up to three kinds of gitignored file: `inventory/hosts.yml`,
+which lists the machines and how to reach them, optional
+`inventory/group_vars/<group>.yml` files for settings shared by a class of
+machines (such as `desktops` or `servers`), and
+`inventory/host_vars/<host>.yml` per machine for everything unique to it.
+Only the fleet targets (`make push`, `make run`, `make ping`,
+`make inventory-graph`) read `hosts.yml`; `make configure` and the other
+standalone targets keep using the tracked one-host inventory
+`inventory/localhost.yml` and this machine alone.
+
+**1. List the machines.** Start from the tracked example:
+
 ```sh
-cp inventory/hosts.example.yml inventory/hosts.yml    # then add your machines
-make ping                                             # connectivity smoke test
-make push                                             # configure the whole fleet
-make push LIMIT=localhost ANSIBLE_EXTRA=--check       # dry run through the inventory
-make push LIMIT=laptops TAGS=rust,python              # one group, some roles
-make run PLAYBOOK=bedrock-removal.yml LIMIT=host     # standalone playbooks fleet-wide
-make inventory-graph                                  # show the tree
+cp inventory/hosts.example.yml inventory/hosts.yml
+```
+
+Keep the `localhost` entry: `make push` with no `LIMIT` configures the whole
+fleet, this machine included. Then add one entry per machine under
+`all.hosts`, and put the entries into groups under `children` (any names you
+like) to select them with `LIMIT=<group>` or share variables through
+`inventory/group_vars/<group>.yml`:
+
+```yaml
+---
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+    desk:
+      ansible_host: 192.0.2.10      # the address Ansible connects to
+      ansible_user: dnewman         # the account the playbook set up
+      ansible_python_interpreter: /usr/bin/python3
+    lap:
+      ansible_host: lap.example.com
+      ansible_user: dnewman
+      ansible_port: 2222            # port Ansible connects to (if not 22)
+    srv:
+      ansible_host: 192.0.2.20
+      ansible_user: dnewman
+  children:                         # optional
+    desktops:
+      hosts:
+        desk:
+      children:
+        laptops:
+          hosts:
+            lap:
+    servers:
+      hosts:
+        srv:
+```
+
+The entry name is what `LIMIT=` takes and, when the machine has a
+`host_vars` file, names that file. Fleet runs pass no interpreter pin: the
+one behind `make configure` is an extra var, and an extra var would override
+every host. So a host that needs the system Python sets
+`ansible_python_interpreter: /usr/bin/python3` itself. On Fedora it is
+required, because the dnf5 bindings exist only in the system Python.
+
+`ansible_port` only tells the controller where to connect; `ssh_config.port`
+controls the port the target's `sshd` listens on. If `sshd` itself listens
+on `2222`, set `ssh_config.port: 2222` in `inventory/host_vars/lap.yml` and
+preserve the rest of the template's `ssh_config` mapping (Ansible replaces
+dicts rather than merging them, so include `enable_sshd` and any `user_key`
+you use):
+
+```yaml
+ssh_config:
+  port: 2222
+  enable_sshd: true
+```
+
+If a router or port forward maps external `2222` to port `22` on the target,
+keep `ssh_config.port` at `22`.
+
+**2. Share class settings in `group_vars` (optional).** If several desktops
+or headless servers share variables (dotfiles, bluetooth, AI toggles,
+`profile: headless`), put those in `inventory/group_vars/<group>.yml`, named
+after a group from `hosts.yml`:
+
+```sh
+cp inventory/group_vars/desktops.example.yml inventory/group_vars/desktops.yml
+cp inventory/group_vars/servers.example.yml inventory/group_vars/servers.yml
+```
+
+Precedence runs from broadest to narrowest: `group_vars/all/base.yml`, then
+`group_vars/all/local.yml`, then `inventory/group_vars/<group>.yml`, then
+`inventory/host_vars/<host>.yml`. Because named `group_vars` sit above
+`local.yml`, a shared `desktops.yml` or `servers.yml` overrides the
+controller's `local.yml` for the whole group at once, leaving each host file
+with just its own differences (`hostname`, desktop environment, hardware
+flags). Standalone `make configure` reads `inventory/localhost.yml` (which
+has no named groups), so `inventory/group_vars/` applies only to fleet runs.
+
+**3. Give each machine its configuration.** `inventory/host_vars/<host>.yml`
+plays the part `group_vars/all/local.yml` plays for a machine that runs the
+playbook from its own checkout. Where to start depends on the machine:
+
+- **Configured like this checkout** (same `group_vars/all/local.yml`): no
+  file. That `local.yml` applies to every fleet host, so the machine already
+  gets those values.
+- **A new desktop, laptop or server:** copy the fitting template and edit at
+  least `hostname`, `user.name` and `user.email` (`server.example.yml` for a
+  headless machine):
+
+  ```sh
+  cp inventory/host_vars/desktop.example.yml inventory/host_vars/desk.yml
+  ```
+
+- **A machine that already ran the playbook from its own checkout:** its
+  `group_vars/all/local.yml` is its configuration. Copy that file to
+  `inventory/host_vars/<host>.yml`.
+
+Whichever way you start, review every key in the controller's
+`group_vars/all/local.yml`, even after copying a template: every key set
+there reaches every fleet host unless overridden in its `group_vars` or
+`host_vars` file. Optional keys are commented out in the templates (for
+example `regdomain`), so a value set in the controller's `local.yml` still
+reaches the fleet host unless you override it or move it off `local.yml`. A
+short file listing only the differing keys works too, once you have checked
+`local.yml` key by key.
+
+Two cases need more than an override:
+
+- A key whose *absence* gates a role (`dotfiles_config`, `regdomain`,
+  `network_shares_config`, `goesimage`) cannot be unset per group or host,
+  because `group_vars` and `host_vars` only add layers. To keep one on this
+  machine alone, move it out of `group_vars/all/` (for `dotfiles_config`,
+  `regdomain`, and `network_shares_config`, out of `group_vars/all/local.yml`;
+  for `goesimage`, also out of `group_vars/all/base.yml`, where it is defined
+  by default) into `inventory/host_vars/localhost.yml`, which loads for
+  `localhost` in both the standalone and the fleet flow.
+- A machine with its own sudo password: set `ansible_become_password` in its
+  `host_vars` file, encrypted with `ansible-vault encrypt_string`, and add
+  `ANSIBLE_EXTRA=--ask-vault-pass` to the make command. Every other host
+  shares the single `--ask-become-pass` prompt.
+
+**4. Check it before the first real run.**
+
+```sh
+make inventory-graph                        # every host where you expect it
+make ping LIMIT=desk                        # pong, or the SSH failure and nothing else
+make push LIMIT=desk ANSIBLE_EXTRA=--check  # dry run through the inventory
+```
+
+An unreachable or unprovisioned machine fails at `make ping` instead of
+half-configuring. A dry run on a Fedora host needs the dnf5 Python bindings
+on the target (`python3-libdnf5`): a real run installs them itself, check
+mode cannot.
+
+### Running the fleet
+
+```sh
+make push                                         # configure the whole fleet
+make push LIMIT=laptops TAGS=rust,python          # one group, some roles
+make push LIMIT=desk ANSIBLE_EXTRA=--check        # dry run for one host
+make run PLAYBOOK=bedrock-removal.yml LIMIT=desk  # standalone playbook on one host (omit LIMIT for the whole fleet)
 ```
 
 `play.yml` targets `hosts: all` and its manifest pre_task is delegated to the
 controller (where `profiles/` and `scripts/` live) while every role still
-resolves from the target host's own variables and facts. `make configure`
-without new variables keeps running only the local machine (`INVENTORY`
-defaults to `inventory/localhost.yml`). Because `group_vars/all/local.yml` on the controller
-applies to every fleet host, a host that must differ sets its own
-`inventory/host_vars/<host>.yml`; keys whose absence gates a role
-(`dotfiles_config`, `goesimage`, `regdomain`, `network_shares_config`) cannot
-be unset per host, and a per-host sudo password is vaulted
-`ansible_become_password` plus `ANSIBLE_EXTRA=--ask-vault-pass` (see the
-example file headers). First contact with a new remote: `make ping
-LIMIT=<host>`, then `make push LIMIT=<host> ANSIBLE_EXTRA=--check`; an
-unreachable or unprovisioned machine fails loudly at `make ping` instead of
-half-configuring. The resilience report is written per host
-(`~/.cache/my-configuration/failures.json`, or `failures.<host>.json` when a
-run targets several hosts, since fleet machines can share a home directory),
-so `make rerun-failed` stays a per-machine tool; rerun a fleet host's
-failures with `make push LIMIT=<host> TAGS=...`.
+resolves from the target host's own variables and facts. The resilience
+report is written per host (`~/.cache/my-configuration/failures.json`, or
+`failures.<host>.json` when a run targets several hosts, since fleet machines
+can share a home directory), so `make rerun-failed` stays a per-machine
+tool; rerun a fleet host's failures with `make push LIMIT=<host> TAGS=...`.
 
 ## Windows machines
 

@@ -107,6 +107,7 @@ and the AUR (used by `base_packages` and `aur.packages`).
 | `user_environment`           | Per-user personalization overlay; default `true`, set `false` to skip |
 | `ai_enabled`                 | AI tooling (pi, forge, …), gated inside user_environment              |
 | `dotfiles_config`            | Defined ⇒ dotfiles role runs                                          |
+| `inventory/group_vars/<group>.yml` | Shared per-group variables for fleet runs (gitignored; `*.example.yml` templates tracked) |
 | `inventory/host_vars/<host>.yml` | Per-host variables for fleet runs (gitignored; `*.example.yml` templates tracked) |
 
 ### group_vars layout
@@ -117,8 +118,9 @@ and the AUR (used by `base_packages` and `aur.packages`).
 | `group_vars/all/local.yml`                  | **gitignored** | Machine-specific overrides (laptop, hostname, display_manager, …) |
 | `group_vars/templates/{desktop,server}.yml` | tracked        | Starting-point templates for a new machine                        |
 | `inventory/hosts.yml`                       | **gitignored** | Real fleet inventory (copy of `hosts.example.yml`)                |
+| `inventory/group_vars/*.yml`                | **gitignored** | Shared per-group variables for fleet runs (e.g. `desktops`, `servers`) |
 | `inventory/host_vars/*.yml`                 | **gitignored** | Per-host variables for fleet runs                                 |
-| `inventory/*.example.yml`                   | tracked        | Templates for the two files above                                 |
+| `inventory/**/*.example.yml`                | tracked        | Templates for the inventory files above                           |
 
 ## Conventions
 
