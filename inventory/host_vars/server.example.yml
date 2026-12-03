@@ -7,12 +7,12 @@
 # group_vars/all/local.yml MUST also be set either in a shared
 # inventory/group_vars/<group>.yml for this host's group or here, or the
 # controller's value leaks onto this host. Keys whose ABSENCE gates a role
-# (defined-ness checks: dotfiles_config, goesimage, regdomain,
-# network_shares_config) cannot be "unset" per host: to keep one only on the
-# controller, move it from group_vars/all/local.yml into
-# inventory/host_vars/localhost.yml, which loads for this machine in both
-# flows (standalone runs use inventory/localhost.yml; fleet runs use
-# inventory/hosts.yml).
+# (defined-ness checks: dotfiles_config, regdomain, network_shares_config,
+# goesimage) cannot be "unset" per host: to keep one only on the controller,
+# move it out of group_vars/all/ (local.yml, and for goesimage also base.yml,
+# which defines it by default) into inventory/host_vars/localhost.yml, which
+# loads for this machine in both flows (standalone runs use
+# inventory/localhost.yml; fleet runs use inventory/hosts.yml).
 # For a different sudo password: ansible_become_password via ansible-vault
 # encrypt_string, and pass --ask-vault-pass through ANSIBLE_EXTRA.
 

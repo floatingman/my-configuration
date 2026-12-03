@@ -185,12 +185,14 @@ short file listing only the differing keys works too, once you have checked
 
 Two cases need more than an override:
 
-- A key whose *absence* gates a role (`dotfiles_config`, `goesimage`,
-  `regdomain`, `network_shares_config`) cannot be unset per group or host,
+- A key whose *absence* gates a role (`dotfiles_config`, `regdomain`,
+  `network_shares_config`, `goesimage`) cannot be unset per group or host,
   because `group_vars` and `host_vars` only add layers. To keep one on this
-  machine alone, move it from `group_vars/all/local.yml` into
-  `inventory/host_vars/localhost.yml`, which loads for `localhost` in both
-  the standalone and the fleet flow.
+  machine alone, move it out of `group_vars/all/` (for `dotfiles_config`,
+  `regdomain`, and `network_shares_config`, out of `group_vars/all/local.yml`;
+  for `goesimage`, also out of `group_vars/all/base.yml`, where it is defined
+  by default) into `inventory/host_vars/localhost.yml`, which loads for
+  `localhost` in both the standalone and the fleet flow.
 - A machine with its own sudo password: set `ansible_become_password` in its
   `host_vars` file, encrypted with `ansible-vault encrypt_string`, and add
   `ANSIBLE_EXTRA=--ask-vault-pass` to the make command. Every other host
@@ -215,7 +217,7 @@ mode cannot.
 make push                                         # configure the whole fleet
 make push LIMIT=laptops TAGS=rust,python          # one group, some roles
 make push LIMIT=desk ANSIBLE_EXTRA=--check        # dry run for one host
-make run PLAYBOOK=bedrock-removal.yml LIMIT=desk  # a standalone playbook, fleet-wide
+make run PLAYBOOK=bedrock-removal.yml LIMIT=desk  # standalone playbook on one host (omit LIMIT for the whole fleet)
 ```
 
 `play.yml` targets `hosts: all` and its manifest pre_task is delegated to the
