@@ -173,20 +173,30 @@ def newest_report_path(directory: Path) -> Optional[Path]:
     Single-host and multi-host runs leave differently named reports next to
     each other, and a shared home directory also holds other machines'
     reports, so only this machine's newest report describes the last run.
+    A report that a run starting meanwhile removes counts as absent.
     """
     candidates = [
         path
         for pattern in (DEFAULT_REPORT.name, f"{_REPORT_STEM}.*.json")
         for path in directory.glob(pattern)
     ]
-    newest: Optional[Path] = None
+    owned: List[Tuple[float, Path]] = []
     for candidate in sorted(candidates):
         report = _read_report_quietly(candidate)
         if report is None or not _written_on_this_machine(candidate, report):
             continue
-        if newest is None or candidate.stat().st_mtime > newest.stat().st_mtime:
-            newest = candidate
-    return newest
+        try:
+            owned.append((candidate.stat().st_mtime, candidate))
+        except OSError:
+            # A run that started meanwhile removed it after it was read.
+            continue
+    # Newest first; the stable sort keeps name order among equal mtimes.
+    owned.sort(key=lambda entry: entry[0], reverse=True)
+    for _, candidate in owned:
+        # A report removed meanwhile must not shadow one that is still there.
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def default_report_path() -> Path:
