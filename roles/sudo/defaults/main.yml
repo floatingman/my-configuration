@@ -1,0 +1,3 @@
+---
+# Passwordless sudo for %wheel; group_vars/all/base.yml turns it on.
+sudo_without_password: false

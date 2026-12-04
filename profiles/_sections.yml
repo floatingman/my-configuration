@@ -9,6 +9,8 @@ sections:
     comment: GPU Detection & Drivers (Arch-only)
   - name: base
     comment: Base System (Arch-only)
+  - name: sudo
+    comment: Sudo (Arch + Fedora)
   - name: universal
     comment: Universal System Configuration
   - name: packages

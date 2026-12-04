@@ -17,6 +17,9 @@ roles:
   - { role: grub, tags: [grub], os: archlinux, section: base }
   - { role: microcode, tags: [microcode], os: archlinux, section: base }
 
+  # Sudo (Arch + Fedora, where wheel is the admin group)
+  - { role: sudo, tags: [sudo], os: [archlinux, fedora], section: sudo }
+
   # Universal System Configuration
   - { role: sysmon, tags: [sysmon], section: universal }
   - { role: cron, tags: [cron], section: universal }

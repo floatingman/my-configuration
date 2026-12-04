@@ -63,6 +63,14 @@
       "source": "gnome"
     },
     {
+      "role": "sudo",
+      "tags": [
+        "sudo"
+      ],
+      "condition": "_is_arch or _is_fedora",
+      "source": "gnome"
+    },
+    {
       "role": "archive",
       "tags": [
         "archive"

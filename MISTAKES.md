@@ -279,3 +279,50 @@ installs or provides. Before adding or keeping a name, run
 alone.
 **Verification:** A rerun leaves no `pacman --remove` line in
 `/var/log/pacman.log` for a package another role installs.
+
+### [2026-12-04] Handed over a command too long for one terminal line
+
+**Mistake:** Gave a one-line `ansible ... -a '{json}'` command of about 220
+columns for the user to paste. The terminal wrapped it, the paste carried
+the wrap as a real newline inside the JSON, and the ad-hoc parser rejected
+it ("Invalid control character"); nothing ran, twice.
+**Root cause:** Relied on copy-paste fidelity for a line longer than the
+terminal instead of testing the pasted form.
+**Prevention:** Keep every line of a hand-over command under about 140
+columns with backslash continuations and no shell-specific syntax, or put
+the long line in a script and hand over its name. Test the exact text first,
+as a no-op where possible.
+**Verification:** The command runs when pasted from the transcript.
+
+### [2026-12-04] A directory link into a tracked directory dropped host vars
+
+**Mistake:** In a throwaway worktree, linked the checkout's
+`inventory/host_vars` and `inventory/group_vars` with
+`ln -sfn <src> inventory/host_vars`. Both are real tracked directories (they
+hold the `*.example.yml` files), so each link landed inside as a stray entry
+Ansible never loads. Every remote host then resolved the controller's
+`group_vars/all/local.yml` values: outback showed `hostname: tracks` and this
+machine's `network_shares_config`, one command away from being applied.
+**Root cause:** Assumed `-n` replaces an existing path; it only avoids
+dereferencing a symlink that points at a directory. Nothing would have
+failed, because the wrong values are valid.
+**Prevention:** Link the individual non-example `*.yml` files, and before any
+run from a worktree diff `ansible-inventory -i inventory/hosts.yml --host
+<host>` against the real checkout.
+**Verification:** The two dumps are byte-identical and show the host's own
+`hostname`.
+
+### [2026-12-04] Handed over a manual step without asking why the role had not done it
+
+**Mistake:** Outback kept asking for a sudo password, so a manual sudoers
+command was prepared and handed over, with the reason recorded as "not run
+yet".
+**Root cause:** Did not read the wiring. The only task that writes the rule
+lives in `base`, which `profiles/_base.yml` declared `os: archlinux`;
+`sudo_without_password: true` was already set for every machine and never
+reached Fedora.
+**Prevention:** When a role-managed state is missing on a host, read that
+role's profile entry and `when` chain for the host's OS before proposing a
+manual step, and state the cause.
+**Verification:** The answer names the role, its profile line and why it
+skipped; a manual step is a stopgap with its replacement planned.

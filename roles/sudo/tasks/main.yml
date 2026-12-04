@@ -1,0 +1,49 @@
+---
+# The `user` module would create a missing account. This role only promotes
+# the login a machine was installed with, so a wrong user.name fails here.
+- name: Check that the configured user has an account
+  ansible.builtin.command:
+    cmd: getent passwd {{ user.name }}
+  register: sudo_user_lookup
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags:
+    - sudo
+
+- name: Refuse to run for a user without an account
+  ansible.builtin.assert:
+    that: sudo_user_lookup.rc == 0
+    fail_msg: >-
+      user.name is '{{ user.name }}' but that account does not exist on this
+      machine; fix the host's variables rather than creating the user here.
+  tags:
+    - sudo
+
+- name: Install sudo
+  ansible.builtin.package:
+    name: sudo
+    state: present
+  become: true
+  tags:
+    - sudo
+
+- name: Add user to wheel group
+  ansible.builtin.user:
+    name: "{{ user.name }}"
+    groups: wheel
+    append: true
+  become: true
+  tags:
+    - sudo
+    - user
+
+- name: Copy sudo wheel group configuration
+  ansible.builtin.template:
+    src: sudo_wheel.j2
+    dest: /etc/sudoers.d/01_wheel
+    mode: '0440'
+    validate: "visudo -cf %s"
+  become: true
+  tags:
+    - sudo

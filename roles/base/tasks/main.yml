@@ -43,8 +43,6 @@
 
 - name: User tasks
   ansible.builtin.include_tasks: user.yml
-- name: Sudo tasks
-  ansible.builtin.include_tasks: sudo.yml
 - name: Packages tasks
   ansible.builtin.include_tasks: packages.yml
 - name: Journal tasks
