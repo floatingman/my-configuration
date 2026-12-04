@@ -59,6 +59,18 @@
         state: present
       when: network_shares_config.shares | selectattr('fstype', 'equalto', 'cifs') | list | length > 0
 
+    - name: List current mount points
+      # Fresh at role time, and unlike the play-start `mounts` fact it keeps
+      # autofs entries: that fact drops every mount whose device is neither a
+      # path nor host:/export, so an armed automount (device systemd-1) looks
+      # like a plain directory. Any module touching it, even stat, triggers
+      # the mount.
+      ansible.builtin.command:
+        cmd: findmnt --all --noheadings --raw --output TARGET
+      register: network_shares_mount_points
+      changed_when: false
+      check_mode: false
+
     - name: Create mount point directories
       become: true
       ansible.builtin.file:
@@ -70,9 +82,10 @@
       loop: "{{ network_shares_config.shares }}"
       loop_control:
         label: "{{ item.name }}"
-      # While a share is mounted the directory IS the remote export; applying
-      # local owner/mode would hit the NFS server (root-squashed) and EPERM.
-      when: ansible_facts["mounts"] | selectattr("mount", "equalto", item.path) | list | length == 0
+      # Mounted or armed, the directory IS the remote export: touching it
+      # triggers the mount, and applying local owner/mode then hits the NFS
+      # server (root-squashed) and EPERM.
+      when: item.path not in network_shares_mount_points.stdout_lines
 
     - name: Drop legacy fstab entries for managed paths
       become: true
