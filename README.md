@@ -772,8 +772,9 @@ far). `make rerun-failed` reads that record, maps each host's failed roles to
 their playbook tags (e.g. `ansible-role-packages` -> `packages`) and reruns
 those tags on exactly the hosts where they failed, through the inventory and
 make target of that run (`make push` for the fleet inventory, `make
-configure` otherwise). Hosts that failed the same roles share one run. When
-there is nothing to rerun it says so and exits 0. Package-level failures are
+configure` otherwise). Hosts that failed the same roles and need the same
+restored context (below) share one run. When there is nothing to rerun it
+says so and exits 0. Package-level failures are
 attributed to the role that owns the list (`base_packages` -> `base`,
 `aur.packages` -> `aur`).
 
@@ -782,14 +783,15 @@ unreachable or never started) is named and not rerun, and the command exits
 non-zero, as it does when a rerun fails or never reaches its host. `make
 rerun-failed ANSIBLE_EXTRA="--check"` dry-runs the rerun.
 
-A single-host `make configure` run started with selection context (`make
-profile-hyprland`, or manual `-e profile=... desktop_environment=...
-display_manager=...`, or overlay selectors like `-e laptop=true`) gets that
-context restored on rerun: the overrides are written to
-`rerun-extra-vars.json` next to the failure report and loaded with a single
-`-e @<file>` argument (inline JSON cannot survive the Makefile's argument
-expansion), so the failed roles are actually re-selected instead of being
-skipped by their `when:`/overlay conditions. `make configure` accepts
+A run started with selection context (`make profile-hyprland`, or manual `-e
+profile=... desktop_environment=... display_manager=...`, or overlay selectors
+like `-e laptop=true`) gets that context restored on rerun, host by host: the
+overrides recorded in each host's report are written to
+`last-run/rerun-extra-vars-<id>.json` next to the reports, one file per
+distinct set of overrides, and loaded with a single `-e @<file>` argument
+(inline JSON cannot survive the Makefile's argument expansion), so the failed
+roles are actually re-selected instead of being skipped by their
+`when:`/overlay conditions. `make configure` accepts
 `ANSIBLE_EXTRA="-e key=value ..."` for any other ad-hoc extra vars the same
 way.
 
