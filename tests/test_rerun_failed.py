@@ -241,7 +241,7 @@ class TestNewestOwnReport:
         assert rerun_failed.main(["--tags-only"]) == 0
         captured = capsys.readouterr()
         assert captured.out.strip() == "media"
-        assert "make rerun-failed covers this machine only" in captured.err
+        assert "this command covers this machine only" in captured.err
 
     def test_newer_single_host_report_still_wins(self, report_dir):
         newer = _own_report(report_dir, "failures.json", mtime=300)
@@ -277,7 +277,7 @@ class TestNewestOwnReport:
 
         assert rerun_failed.default_report_path() == desk
         assert rerun_failed.main([]) == 0
-        assert "make rerun-failed covers this machine only" in capsys.readouterr().err
+        assert "this command covers this machine only" in capsys.readouterr().err
 
     def test_reports_without_hostname_are_judged_by_name(self, report_dir):
         """Older reports predate the hostname field: only known names count."""
@@ -519,3 +519,198 @@ class TestProfileRestoreDict:
             {"failures": [{"kind": "role", "role": "media", "error": "x"}]}, report_path
         ) == ""
         assert not Path(arg2.split()[1][1:]).exists()
+
+
+def _failed(role):
+    return {"kind": "role", "role": role, "task": "some task", "error": "boom"}
+
+
+def _mirror(directory, inventory_name, failures=(), **extra):
+    """One host's mirrored report in the controller's last-run record."""
+    return _own_report(directory, f"{inventory_name}.json", failures, **extra)
+
+
+@pytest.fixture
+def last_run(report_dir, monkeypatch):
+    """The controller's record of a run, and a stand-in for the nested make.
+
+    The stand-in does what the playbook does in a rerun: every host of the
+    run gets a fresh, clean mirror. `calls` records each nested make run.
+    """
+    directory = report_dir / "last-run"
+    directory.mkdir()
+    calls = []
+
+    def run_make(args):
+        calls.append(args)
+        limit = next((arg for arg in args if arg.startswith("LIMIT=")), "LIMIT=localhost")
+        for inventory_name in limit[len("LIMIT=") :].split(","):
+            _mirror(directory, inventory_name)
+        return 0
+
+    monkeypatch.delenv("ANSIBLE_EXTRA", raising=False)
+    monkeypatch.setattr(rerun_failed, "run_make", run_make)
+    return {"directory": directory, "calls": calls}
+
+
+class TestFleetRerun:
+    """`--rerun` replays each host's failed roles on that host."""
+
+    FLEET = str(rerun_failed.FLEET_INVENTORY)
+    SEQUENCE = f"ANSIBLE_EXTRA={rerun_failed.RERUN_SEQUENCE_ARG}"
+
+    def test_hosts_that_failed_the_same_roles_share_one_push_run(self, last_run, capsys):
+        _own_report(
+            last_run["directory"],
+            "run.json",
+            inventory=self.FLEET,
+            hosts=["localhost", "outback", "media-vm", "windcharger"],
+        )
+        _mirror(last_run["directory"], "localhost")
+        _mirror(last_run["directory"], "outback", [_failed("network_shares")])
+        _mirror(
+            last_run["directory"],
+            "media-vm",
+            [_failed("network_shares"), _failed("base")],
+        )
+        _mirror(last_run["directory"], "windcharger", [_failed("network_shares")])
+
+        assert rerun_failed.main(["--rerun"]) == 0
+
+        assert last_run["calls"] == [
+            ["push", "LIMIT=outback,windcharger", "TAGS=network_shares", self.SEQUENCE],
+            ["push", "LIMIT=media-vm", "TAGS=network_shares,base", self.SEQUENCE],
+        ]
+        assert (
+            "Rerunning failed roles on outback, windcharger: network_shares"
+            in capsys.readouterr().out
+        )
+
+    def test_clean_run_reruns_nothing_and_exits_zero(self, last_run, capsys):
+        _own_report(
+            last_run["directory"],
+            "run.json",
+            inventory=self.FLEET,
+            hosts=["localhost", "outback"],
+        )
+        _mirror(last_run["directory"], "localhost")
+        _mirror(last_run["directory"], "outback")
+
+        assert rerun_failed.main(["--rerun"]) == 0
+
+        assert last_run["calls"] == []
+        assert "Nothing to rerun" in capsys.readouterr().out
+
+    def test_host_without_a_report_is_not_rerun_and_fails_the_command(
+        self, last_run, capsys
+    ):
+        _own_report(
+            last_run["directory"],
+            "run.json",
+            inventory=self.FLEET,
+            hosts=["outback", "media-vm"],
+        )
+        _mirror(last_run["directory"], "media-vm", [_failed("network_shares")])
+
+        assert rerun_failed.main(["--rerun"]) == 1
+
+        assert last_run["calls"] == [
+            ["push", "LIMIT=media-vm", "TAGS=network_shares", self.SEQUENCE]
+        ]
+        assert "warning: outback: the last run left no report" in capsys.readouterr().err
+
+    def test_rerun_that_left_its_host_untouched_fails(self, last_run, monkeypatch, capsys):
+        """`--limit` naming a host the inventory no longer knows exits 0 untouched."""
+        _own_report(last_run["directory"], "run.json", inventory=self.FLEET, hosts=["ghost"])
+        _mirror(last_run["directory"], "ghost", [_failed("network_shares")])
+        monkeypatch.setattr(rerun_failed, "run_make", lambda args: 0)
+
+        assert rerun_failed.main(["--rerun"]) == 1
+
+        assert "did not reach ghost" in capsys.readouterr().err
+
+    def test_failed_rerun_still_runs_the_other_hosts_and_exits_nonzero(
+        self, last_run, monkeypatch
+    ):
+        _own_report(
+            last_run["directory"],
+            "run.json",
+            inventory=self.FLEET,
+            hosts=["outback", "media-vm"],
+        )
+        _mirror(last_run["directory"], "outback", [_failed("base")])
+        _mirror(last_run["directory"], "media-vm", [_failed("network_shares")])
+
+        def run_make(args):
+            last_run["calls"].append(args)
+            return int("LIMIT=outback" in args)
+
+        monkeypatch.setattr(rerun_failed, "run_make", run_make)
+
+        assert rerun_failed.main(["--rerun"]) == 1
+
+        assert [call[1] for call in last_run["calls"]] == [
+            "LIMIT=outback",
+            "LIMIT=media-vm",
+        ]
+
+    def test_single_host_configure_run_is_replayed_with_its_selection_context(
+        self, last_run, monkeypatch
+    ):
+        inventory = str(rerun_failed.REPO_ROOT / "inventory" / "localhost.yml")
+        _own_report(last_run["directory"], "run.json", inventory=inventory, hosts=["localhost"])
+        _mirror(
+            last_run["directory"],
+            "localhost",
+            [_failed("media")],
+            profile="kde",
+            display_manager="sddm",
+            desktop_environment="kde",
+        )
+        monkeypatch.setenv("ANSIBLE_EXTRA", "--check")
+
+        assert rerun_failed.main(["--rerun"]) == 0
+
+        (args,) = last_run["calls"]
+        assert args[:4] == [
+            "configure",
+            f"INVENTORY={inventory}",
+            "LIMIT=localhost",
+            "TAGS=media",
+        ]
+        assert args[4] == (
+            f"{self.SEQUENCE} -e @{last_run['directory'].parent}/rerun-extra-vars.json --check"
+        )
+
+    def test_ansible_extra_reaches_each_fleet_rerun(self, last_run, monkeypatch):
+        monkeypatch.setenv("ANSIBLE_EXTRA", "--check")
+        _own_report(last_run["directory"], "run.json", inventory=self.FLEET, hosts=["outback"])
+        _mirror(last_run["directory"], "outback", [_failed("network_shares")])
+
+        assert rerun_failed.main(["--rerun"]) == 0
+
+        assert last_run["calls"] == [
+            ["push", "LIMIT=outback", "TAGS=network_shares", f"{self.SEQUENCE} --check"]
+        ]
+
+    def test_multi_host_run_through_another_inventory_replays_that_inventory(self, last_run):
+        _own_report(
+            last_run["directory"], "run.json", inventory="custom.yml", hosts=["desk", "rack"]
+        )
+        _mirror(last_run["directory"], "desk", [_failed("media")])
+        _mirror(last_run["directory"], "rack", [_failed("media")])
+
+        assert rerun_failed.main(["--rerun"]) == 0
+
+        assert last_run["calls"] == [
+            ["configure", "INVENTORY=custom.yml", "LIMIT=desk,rack", "TAGS=media", self.SEQUENCE]
+        ]
+
+    def test_without_a_record_this_machine_is_rerun_as_before(self, last_run):
+        """An empty record (older playbook, or a run that never reached its
+        pre_tasks): this machine's own report drives a plain configure run."""
+        _own_report(last_run["directory"].parent, "failures.json", [_failed("media")])
+
+        assert rerun_failed.main(["--rerun"]) == 0
+
+        assert last_run["calls"] == [["configure", "TAGS=media", "ANSIBLE_EXTRA="]]

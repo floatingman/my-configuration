@@ -272,3 +272,45 @@ class TestResilientPlaybookBehavior:
         assert data["display_manager"] == "sddm"
         assert data["laptop"] is True
         assert data["disabled_roles"] == []
+
+    def test_last_run_record_and_report_mirrors_stay_on_the_controller(self, tmp_path):
+        """init.yml starts a record of the run on the controller and every
+        report write mirrors into it; a host of an earlier run must not
+        survive there (rerun-failed would count its stale failures)."""
+        playbook = _build_project(tmp_path)
+        report = tmp_path / "report.json"
+        last_run = tmp_path / "last-run"
+        last_run.mkdir()
+        (last_run / "gone-host.json").write_text("{}", encoding="utf-8")
+
+        result = _run(playbook, report)
+
+        assert result.returncode != 0
+        record = json.loads((last_run / "run.json").read_text(encoding="utf-8"))
+        assert record["hosts"] == ["localhost"]
+        assert record["inventory"]
+        mirror = json.loads((last_run / "localhost.json").read_text(encoding="utf-8"))
+        own = json.loads(report.read_text(encoding="utf-8"))
+        assert mirror["status"] == "complete"
+        assert mirror["failures"] == own["failures"]
+        assert not (last_run / "gone-host.json").exists()
+
+    def test_rerun_sequence_keeps_the_record_of_the_run_being_rerun(self, tmp_path):
+        """The runs `make rerun-failed` starts cover one group of hosts each;
+        they must refresh only their own mirrors and leave the record and the
+        other hosts' mirrors alone, or a second rerun would forget them."""
+        playbook = _build_project(tmp_path)
+        report = tmp_path / "report.json"
+        _run(playbook, report)
+        last_run = tmp_path / "last-run"
+        before = json.loads((last_run / "run.json").read_text(encoding="utf-8"))
+        (last_run / "other-host.json").write_text('{"failure_count": 1}', encoding="utf-8")
+
+        clean = _run(playbook, report, "--tags", "gamma", "-e", "resilience_rerun_sequence=true")
+
+        assert clean.returncode == 0
+        assert json.loads((last_run / "run.json").read_text(encoding="utf-8")) == before
+        assert (last_run / "other-host.json").exists()
+        mirror = json.loads((last_run / "localhost.json").read_text(encoding="utf-8"))
+        assert mirror["status"] == "complete"
+        assert mirror["failure_count"] == 0

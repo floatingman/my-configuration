@@ -27,7 +27,7 @@ Ansible playbook that fully configures a Linux workstation — Arch Linux (prima
 | `make configure TAGS="rust,python"`     | Run only tagged roles (tags validated first)                       |
 | `make push [LIMIT=host\|group] [TAGS=...]` | Configure the fleet through `inventory/hosts.yml` (localhost included) |
 | `make run PLAYBOOK=<file> [LIMIT=...]`  | Run a standalone playbook against the fleet (teardowns, facts.yml) |
-| `make rerun-failed`                     | Rerun only the roles that failed in the last run (reads the failure report) |
+| `make rerun-failed`                     | Rerun the roles that failed in the last run, on the hosts where they failed (reads the controller's last-run record) |
 | `make apply WHAT=nmtrust`             | Quick-apply named shortcuts (or raw tags) — no tag memorizing; bare `make apply` lists them |
 | `make profile-i3`                       | Run one profile; see `make list-profiles`                          |
 | `make test`                             | lint + syntax-check + validate-profiles + check-sync + pytest      |
@@ -75,9 +75,11 @@ Run time:     play.yml (hosts: all: one run per inventory host) pre_tasks (tag: 
                                (summary + ~/.cache/my-configuration/failures.json, or failures.<host>.json in multi-host runs, + non-zero exit)
 
 A failing role is rescued, recorded, and skipped — the run continues; the
-end-of-run report lists every failure and `make rerun-failed` re-runs just
-the failed roles. `roles/resilient_packages` routes packages between pacman
-and the AUR (used by `base_packages` and `aur.packages`).
+end-of-run report lists every failure. Every run mirrors each host's report
+and its inventory and host list into `last-run/` on the controller, and
+`make rerun-failed` re-runs the failed roles on the hosts where they failed.
+`roles/resilient_packages` routes packages between pacman and the AUR (used
+by `base_packages` and `aur.packages`).
 ```
 
 - **Profiles** (`profiles/*.yml`): 6 profiles — headless, i3, hyprland, gnome, awesomewm, kde — all `extends: _base.yml`. Role annotations: `tags`, `os` (legacy scalar, or the Fedora-aware list form; values `archlinux`/`debian`/`fedora`; list form translates over pre-resolved facts — `[archlinux]` → `_is_arch`, `[debian]` → `not _is_arch and not _is_fedora`, `[fedora]` → `_is_fedora`, `[archlinux, debian]` → `not _is_fedora`, `[archlinux, debian, fedora]` → universal), `requires_display`, `config_check` (Jinja expression over host vars), `requires_config` (key/value match, e.g. `display_manager: lightdm`). Roles exclusive to one DE profile automatically get `_is_<de>` conditions; once a role carries any annotation condition, the auto DE gate is skipped in the merged `play.yml` (the merge fallback fires only for annotation-free roles), so annotated roles must carry the guards they need (e.g. `x` is `os: [archlinux, debian], requires_display: true`).
