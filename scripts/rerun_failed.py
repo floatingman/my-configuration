@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Pick the roles to rerun from the resilience failure report.
+"""Rerun the roles that failed in the last playbook run, where they failed.
 
-Reads the report written during every playbook run (the newest report this
-machine wrote in ``~/.cache/my-configuration/``: ``failures.json``, or
+``--rerun`` (what ``make rerun-failed`` runs) reads the controller's record of
+the last run, ``<report dir>/last-run``: ``run.json`` names its inventory and
+hosts, and ``<host>.json`` mirrors each host's report (written by
+tasks/resilience/). It maps each host's failed roles to their playbook tags by
+parsing play.yml and replays those tags on exactly the hosts where they
+failed, through the inventory and make target of that run. Without a record
+(a run that never reached its pre_tasks) it falls back to this machine's own
+report.
+
+The other modes only look at this machine's report, the newest one this
+machine wrote in ``~/.cache/my-configuration/`` (``failures.json``, or
 ``failures.<host>.json`` after a multi-host run; honors a
 ``resilience_report_path`` set in group_vars, see
-tasks/resilience/write-report.yml), maps each failed
-role to its playbook tags by parsing play.yml, and prints the comma-separated
-tag list plus the -e arguments that restore the original run's profile
-context, for:
+tasks/resilience/write-report.yml), and print the tag list or the -e
+arguments that restore the original run's profile context, for:
 
     make configure TAGS="<tags>" ANSIBLE_EXTRA="<-e ... restore args>"
 
-which is what ``make rerun-failed`` runs for you.
-
 Exit codes:
-    0 - tags printed on stdout (possibly empty when there is nothing to do)
-    1 - the report exists but cannot be parsed, or play.yml cannot be read
+    0 - tags printed on stdout (possibly empty when there is nothing to do);
+        with --rerun, every rerun succeeded or there was nothing to rerun
+    1 - a report cannot be parsed, play.yml cannot be read, or a rerun failed
+        or never reached its host
 
 Diagnostics always go to stderr; stdout carries only the requested values.
 """
@@ -24,14 +31,16 @@ Diagnostics always go to stderr; stdout carries only the requested values.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -51,12 +60,25 @@ GROUP_VARS_FILES = ("base.yml", "local.yml")
 # Profile context keys recorded in the report and restored via -e on rerun.
 PROFILE_KEYS = ("profile", "display_manager", "desktop_environment")
 DISABLE_FLAGS = ("i3", "hyprland", "gnome", "awesomewm", "kde")
-# Name of the extra-vars file written next to the failure report when a
-# rerun needs to restore selection context (see write_extra_vars_file).
-EXTRA_VARS_FILENAME = "rerun-extra-vars.json"
+# Extra-vars files that restore a run's selection context on rerun: one of
+# a fixed name next to the failure report for a single host
+# (write_extra_vars_file), one per distinct set of overrides and named
+# after its content when several hosts are rerun (write_restore_files).
+EXTRA_VARS_STEM = "rerun-extra-vars"
+EXTRA_VARS_FILENAME = f"{EXTRA_VARS_STEM}.json"
 # Prefix for the securely-created fallback file in the shared temp dir
-# (see _write_fallback_extra_vars).
-_FALLBACK_PREFIX = "rerun-extra-vars-"
+# (see _write_extra_vars).
+_FALLBACK_PREFIX = f"{EXTRA_VARS_STEM}-"
+# The controller's record of the last run, next to the reports: run.json
+# names its inventory and hosts, <host>.json mirrors each host's report, and
+# a rerun keeps the restore files of that run there.
+LAST_RUN_DIRNAME = "last-run"
+LAST_RUN_RECORD = "run.json"
+# The inventory `make push` runs; a rerun of such a run goes through push too.
+FLEET_INVENTORY = REPO_ROOT / "inventory" / "hosts.yml"
+# Tells the playbook that rerun() started a run: it then refreshes only its
+# own hosts' mirrors and keeps the record of the run being rerun.
+RERUN_SEQUENCE_ARG = "-e resilience_rerun_sequence=true"
 
 _HOME_LOOKUP_RE = re.compile(
     r"\{\{\s*lookup\(\s*[\"']env[\"']\s*,\s*[\"']HOME[\"']\s*\)\s*\}\}", re.IGNORECASE
@@ -299,17 +321,17 @@ def load_group_vars() -> dict:
     return merged
 
 
-def _write_fallback_extra_vars(restore: dict) -> Path:
+def _write_fallback_extra_vars(restore: dict, keep: Tuple[Path, ...] = ()) -> Path:
     """Write the overrides into the shared temp dir, securely.
 
     The fallback is only used when the report-path-derived location is not
     shell-safe (e.g. spaces in resilience_report_path). The shared temp dir
     is world-writable, so the file is created atomically with mkstemp
     (O_EXCL, unpredictable name): another local user can neither pre-create
-    the path nor plant a symlink for Path.write_text to follow. Only the
-    newest fallback file is kept.
+    path nor plant a symlink for Path.write_text to follow. Older fallback
+    files are dropped, except those named in `keep`.
     """
-    stale = _fallback_extra_vars_paths()
+    stale = [path for path in _fallback_extra_vars_paths() if path not in keep]
     fd, name = tempfile.mkstemp(
         prefix=f"{_FALLBACK_PREFIX}{os.getuid()}-",
         suffix=".json",
@@ -420,15 +442,49 @@ def write_extra_vars_file(report: dict, report_path: Path) -> str:
             p.unlink(missing_ok=True)
         return ""
 
-    path = report_path.parent / EXTRA_VARS_FILENAME
+    return _extra_vars_arg(
+        _write_extra_vars(restore, report_path.parent / EXTRA_VARS_FILENAME)
+    )
+
+
+def _write_extra_vars(restore: dict, path: Path, keep: Tuple[Path, ...] = ()) -> Path:
+    """Write the overrides to `path`, or to the shared temp dir when `path`
+    would not survive the shell; return the file written."""
     if not _shell_safe(path.resolve()):
-        path = _write_fallback_extra_vars(restore)
-    else:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(restore, indent=2, sort_keys=True), encoding="utf-8")
+        return _write_fallback_extra_vars(restore, keep)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(restore, indent=2, sort_keys=True), encoding="utf-8")
+    return path
+
+
+def _extra_vars_arg(path: Path) -> str:
+    """`-e @<absolute path>`, for a file whose path is a single shell word."""
     resolved = path.resolve()
     assert _shell_safe(resolved), f"extra-vars path is not shell-safe: {resolved}"
     return f"-e @{resolved}"
+
+
+def write_restore_files(restores: List[dict]) -> Dict[str, str]:
+    """`-e @<file>` per distinct set of overrides, keyed by the set's JSON.
+
+    A file is named after its content, so hosts that need the same overrides
+    share it and, all else equal, one nested run. The files live with the
+    record of the run being rerun, which the next run drops. When that
+    location is not shell-safe, each set gets a file in the temp-dir
+    fallback, and the files of this call are kept.
+    """
+    directory = report_dir() / LAST_RUN_DIRNAME
+    args: Dict[str, str] = {}
+    written: Tuple[Path, ...] = ()
+    for restore in restores:
+        key = json.dumps(restore, sort_keys=True)
+        if key in args:
+            continue
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+        name = f"{EXTRA_VARS_STEM}-{digest}.json"
+        written += (_write_extra_vars(restore, directory / name, keep=written),)
+        args[key] = _extra_vars_arg(written[-1])
+    return args
 
 
 def _warn_incomplete(report: dict) -> None:
@@ -442,10 +498,189 @@ def _warn_incomplete(report: dict) -> None:
         )
 
 
+def report_dir() -> Path:
+    """Directory of the reports: the configured path's, else the default.
+
+    The playbook keeps its record of the last run in `<report dir>/last-run`
+    on the controller (tasks/resilience/init.yml and write-report.yml).
+    """
+    from_group_vars = report_path_from_group_vars()
+    if from_group_vars is not None:
+        return from_group_vars.parent
+    return DEFAULT_REPORT.parent
+
+
+def load_last_run() -> Optional[dict]:
+    """The controller's record of the last run (inventory, hosts); None if none."""
+    record = _read_report_quietly(report_dir() / LAST_RUN_DIRNAME / LAST_RUN_RECORD)
+    if not isinstance(record, dict) or not isinstance(record.get("hosts"), list):
+        return None
+    return record
+
+
+def _mirror_path(inventory_name: str) -> Path:
+    return report_dir() / LAST_RUN_DIRNAME / f"{inventory_name}.json"
+
+
+def _read_bytes(path: Path) -> Optional[bytes]:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _is_push_run(last_run: dict) -> bool:
+    """True when the run went through the fleet inventory (`make push`)."""
+    inventory = str(last_run.get("inventory") or "")
+    return bool(inventory) and (REPO_ROOT / inventory).resolve() == FLEET_INVENTORY.resolve()
+
+
+def _fallback_step(ansible_extra: str, playbook_path: Path) -> List[dict]:
+    """This machine's step when no record of the last run exists."""
+    report_path = default_report_path()
+    report = load_report(report_path)
+    if report is None:
+        return []
+    _warn_incomplete(report)
+    tags = failed_role_tags(report, playbook_path)
+    if not tags:
+        return []
+    extra = " ".join(filter(None, (write_extra_vars_file(report, report_path), ansible_extra)))
+    return [
+        {
+            "hosts": ["localhost"],
+            "tags": tags,
+            "args": ["configure", f"TAGS={','.join(tags)}", f"ANSIBLE_EXTRA={extra}"],
+        }
+    ]
+
+
+def _group_steps(plans: List[tuple]) -> List[dict]:
+    """One nested run per distinct make variables; hosts with the same failed
+    roles share a run."""
+    groups: dict = {}
+    for inventory_name, tags, make_vars in plans:
+        group = groups.setdefault(tuple(make_vars), {"hosts": [], "tags": tags})
+        group["hosts"].append(inventory_name)
+    steps = []
+    for make_vars, group in groups.items():
+        # `make <target> INVENTORY=... LIMIT=... TAGS=...`, as on the ansible
+        # command line.
+        args = list(make_vars)
+        limit = f"LIMIT={','.join(group['hosts'])}"
+        args.insert(2 if args[1].startswith("INVENTORY=") else 1, limit)
+        steps.append({"hosts": group["hosts"], "tags": group["tags"], "args": args})
+    return steps
+
+
+def _report_selected_elsewhere() -> bool:
+    """True when $RESILIENCE_FAILURES_PATH points outside the directory the
+    playbook keeps its record in.
+
+    The playbook does not read that variable, so its record stays with
+    `resilience_report_path` (or the default location) and can describe a
+    run other than the one the selected report came from: the rerun then
+    follows the selected report alone.
+    """
+    env = os.environ.get(ENV_REPORT_VAR)
+    return bool(env) and Path(env).expanduser().parent != report_dir()
+
+
+def rerun_plan(
+    ansible_extra: str = "", playbook_path: Optional[Path] = None
+) -> Tuple[List[dict], List[str]]:
+    """What rerun() has to do: the nested runs, and the hosts they cannot cover."""
+    playbook_path = playbook_path or REPO_ROOT / "play.yml"
+    last_run = None if _report_selected_elsewhere() else load_last_run()
+    if last_run is None:
+        return _fallback_step(ansible_extra, playbook_path), []
+
+    through_push = _is_push_run(last_run)
+    group_vars = load_group_vars()
+    failed: List[Tuple[str, List[str], dict]] = []
+    problems: List[str] = []
+    for inventory_name in last_run["hosts"]:
+        report = load_report(_mirror_path(inventory_name))
+        if report is None:
+            problems.append(
+                f"{inventory_name}: the last run left no report on the controller"
+                " (unreachable, or never started), so its failures are unknown"
+            )
+            continue
+        _warn_incomplete(report)
+        tags = failed_role_tags(report, playbook_path)
+        if tags:
+            failed.append((inventory_name, tags, profile_restore_dict(report, group_vars)))
+
+    # Every host gets the selection context of the failed run back (-e
+    # profile=..., laptop=true, ...): without it the rerun would skip roles
+    # that only a command-line override had selected.
+    restore_args = write_restore_files([restore for _, _, restore in failed if restore])
+    plans = []
+    for inventory_name, tags, restore in failed:
+        extra = ansible_extra
+        if restore:
+            arg = restore_args[json.dumps(restore, sort_keys=True)]
+            extra = " ".join(filter(None, (arg, extra)))
+        make_vars = [f"TAGS={','.join(tags)}"]
+        if through_push:
+            make_vars.insert(0, "push")
+        else:
+            make_vars[:0] = ["configure", f"INVENTORY={last_run.get('inventory', '')}"]
+        make_vars.append(
+            "ANSIBLE_EXTRA=" + RERUN_SEQUENCE_ARG + (f" {extra}" if extra else "")
+        )
+        plans.append((inventory_name, tags, make_vars))
+    return _group_steps(plans), problems
+
+
+def run_make(args: List[str]) -> int:
+    """Run a nested make target; the terminal is inherited for its prompts."""
+    return subprocess.call(["make", "--no-print-directory", *args], cwd=REPO_ROOT)
+
+
+def rerun(ansible_extra: str = "", playbook_path: Optional[Path] = None) -> int:
+    """Rerun the failed roles on the hosts where they failed; 0 when all went well."""
+    steps, problems = rerun_plan(ansible_extra, playbook_path)
+    for problem in problems:
+        print(f"warning: {problem}", file=sys.stderr)
+    if not steps:
+        if not problems:
+            print("Nothing to rerun: the last run recorded no failures (or left no report).")
+            return 0
+        print("Nothing was rerun.", file=sys.stderr)
+        return 1
+
+    failed = False
+    not_reached: List[str] = []
+    for step in steps:
+        hosts, tags = step["hosts"], step["tags"]
+        before = {host: _read_bytes(_mirror_path(host)) for host in hosts}
+        print(f"Rerunning failed roles on {', '.join(hosts)}: {','.join(tags)}")
+        if run_make(step["args"]) != 0:
+            # The nested run reported its own failures.
+            failed = True
+            continue
+        # A run whose --limit matches no host, or that cannot reach its host,
+        # exits 0 without touching the mirror: the exit code alone proves nothing.
+        not_reached += [
+            host for host in hosts if _read_bytes(_mirror_path(host)) == before[host]
+        ]
+    if not_reached:
+        print(
+            "The rerun did not reach "
+            + ", ".join(not_reached)
+            + " (missing from the inventory, or unreachable); their failures"
+            " are still on record.",
+            file=sys.stderr,
+        )
+    return 1 if failed or not_reached or problems else 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rerun_failed.py",
-        description="Derive the roles to rerun from the resilience failure report.",
+        description="Rerun the roles that failed in the last playbook run where they failed, or print what to rerun.",
     )
     parser.add_argument(
         "--report",
@@ -468,9 +703,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Write the selection-context overrides as JSON next to the report"
         " and print the `-e @<file>` argument that loads them",
     )
+    parser.add_argument(
+        "--rerun",
+        action="store_true",
+        help="Rerun the failed roles on the hosts where they failed (what make rerun-failed runs)",
+    )
     args = parser.parse_args(argv)
+    if args.rerun:
+        return rerun(os.environ.get("ANSIBLE_EXTRA", "").strip(), Path(args.playbook))
 
     report_path = Path(args.report).expanduser() if args.report else default_report_path()
+
     report = load_report(report_path)
     if report is None:
         if not args.tags_only and not args.write_extra_vars:
@@ -486,8 +729,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.report and not args.write_extra_vars and _is_per_host_report(report_path):
         print(
             f"note: {report_path} is this machine's report of a multi-host run;"
-            " make rerun-failed covers this machine only (another host:"
-            " make push LIMIT=<host> TAGS=<failed tags>)",
+            " this command covers this machine only (`make rerun-failed`"
+            " reruns every host of that run)",
             file=sys.stderr,
         )
     _warn_incomplete(report)

@@ -9,11 +9,57 @@
 # even a play that aborts mid-way leaves a report of the failures collected
 # so far, marked status: in-progress.
 #
+# The controller also keeps a record of the run, `<report dir>/last-run`:
+# run.json names the inventory and the hosts the run covers, and every host
+# mirrors its report there on each write (write-report.yml). That is what
+# `make rerun-failed` reads to rerun each host's failed roles on that host,
+# through the same inventory. The record is reset here, before any mirror is
+# written: the linear strategy finishes a run_once task on every host before
+# the next task starts on any of them.
+#
 # Variables (all optional; see README section "Error resilience"):
 #   resilience_report_path - where the end-of-run report is written
 #     (default: ~/.cache/my-configuration/failures.json, or
 #     failures.<host>.json when the play targets several hosts, so hosts
 #     that share a home directory do not clobber each other's report)
+#   resilience_rerun_sequence - true for the playbook runs that
+#     `make rerun-failed` starts: they refresh their own hosts' mirrors and
+#     leave the record of the run being rerun in place
+
+- name: Start the controller's record of this run
+  block:
+    - name: Drop the record of the previous run
+      ansible.builtin.file:
+        path: "{{ _resilience_last_run_dir }}"
+        state: absent
+      when: not (resilience_rerun_sequence | default(false) | bool)
+
+    - name: Make sure the last-run record directory exists
+      ansible.builtin.file:
+        path: "{{ _resilience_last_run_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Record which inventory and hosts this run covers
+      ansible.builtin.copy:
+        content: "{{ _resilience_last_run | to_nice_json }}"
+        dest: "{{ _resilience_last_run_dir }}/run.json"
+        mode: "0644"
+      when: not (resilience_rerun_sequence | default(false) | bool)
+  vars:
+    _resilience_last_run_dir: >-
+      {{ (resilience_report_path if resilience_report_path is defined
+          else lookup('env', 'HOME') ~ '/.cache/my-configuration/failures.json') | dirname }}/last-run
+    _resilience_last_run: >-
+      {{ {'inventory': inventory_file | default('', true),
+          'hosts': ansible_play_hosts_all,
+          'started_at': now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ')} }}
+  # One record per run, on the controller. Real deletion even under --Check,
+  # for the same reason as the report below: a stale record must not outlive
+  # the run that replaces it.
+  delegate_to: localhost
+  run_once: true
+  check_mode: false
 
 - name: Start the run with an empty resilience failure collector
   ansible.builtin.set_fact:
@@ -26,7 +72,7 @@
       else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
       ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json' }}
     state: absent
-  # Real deletion even under --check: a simulated delete would let a stale
+  # Real deletion even under --Check: a simulated delete would let a stale
   # report survive an aborted check run and mislead `make rerun-failed`.
   check_mode: false
 
