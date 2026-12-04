@@ -4,6 +4,10 @@
 # including this machine. Add children: groups to make LIMIT=group work and to
 # share variables via inventory/group_vars/<group>.yml. Per-host variables go
 # in inventory/host_vars/<host>.yml (see the *.example.yml files in both dirs).
+# List every machine once. This one is the `localhost` entry: adding it again
+# under its own hostname makes `make push` configure it twice, in parallel,
+# and the two threads collide (pacman's database lock, git clones, builds).
+# To include it in a group run, select both: LIMIT=laptops,localhost.
 all:
   hosts:
     localhost:
