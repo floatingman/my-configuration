@@ -16,6 +16,9 @@
 # disable_* flags) is recorded so rerun-failed can restore it: a plain
 # `make configure` on a host whose local vars select a different profile
 # would otherwise skip the very roles that failed.
+# The writing machine's hostname is recorded as well: `host` is only an
+# inventory name, and rerun-failed needs the hostname to tell this machine's
+# report from another machine's when a home directory is shared.
 #
 # check_mode: false so --check runs produce the report too (it only
 # describes the run; it does not configure the machine).
@@ -49,6 +52,7 @@
                'generated_at': now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ'),
                'check_mode': ansible_check_mode,
                'host': inventory_hostname,
+               'hostname': ansible_facts['hostname'] | default(''),
                'playbook': 'play.yml',
                'profile': profile | default(''),
                'display_manager': display_manager | default(''),
