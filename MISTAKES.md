@@ -227,6 +227,59 @@ package names alive and correctly sourced", and `--selftest` covers a
 Fedora-only task, a Fedora-only import chain, an Arch + Debian import
 site, and a name installed from either pacman or the AUR.
 
+### [2026-12-04] The controller was listed twice in the fleet inventory
+
+**Mistake:** `inventory/hosts.yml` carried the controller both as `localhost`
+and under its own hostname, to get it into the `laptops` group. `make push`
+configured it twice in parallel; six roles failed with symptoms that looked
+unrelated (pacman "could not update package db", git "shallow file has
+changed", a failed neovim build, a failed package install).
+**Root cause:** Ansible treats two inventory names as two machines, so the
+same tasks ran concurrently on one host and raced for pacman's database
+lock, the same git clones and the same build tree. Nothing warns about it,
+and the resilience report shows the two names as two hosts.
+**Prevention:** One entry per machine; the controller is `localhost`. For a
+group run that must include it, select both (`LIMIT=laptops,localhost`).
+When diagnosing fleet failures, compare the inventory against the hosts'
+kernel hostnames before reading individual role errors.
+**Verification:** `make inventory-graph` shows this machine once, as
+`localhost`, and each pacman refresh task leaves one line per run in
+`/var/log/pacman.log`.
+
+### [2026-12-04] A mount-point guard trusted the `mounts` fact with armed automounts
+
+**Mistake:** `network_shares` skipped its mount-point task only for paths in
+`ansible_facts['mounts']`. On a laptop whose automounts were armed the task
+ran on every share instead and the role failed with "One or more items
+failed".
+**Root cause:** The fact collector drops every mount whose device is neither
+a path nor `host:/export`, so an armed automount (device `systemd-1`) is
+absent from the fact, which is also stale by role time in a long run. The
+`file` module (and `stat`) on an automount point triggers the mount, then
+tries to enforce local owner/mode on the remote export.
+**Prevention:** Decide on mount state from a list taken at role time
+(`findmnt --all --raw --output TARGET`), and never point `file` or `stat` at
+a path that may be an armed automount point.
+**Verification:** With automounts armed and idle, the role reports every
+share as skipped for that task, `mnt-*.mount` stays inactive and the journal
+shows no "Mounting mnt-*".
+
+### [2026-12-04] A "dropped package" entry removed the package that provides it
+
+**Mistake:** `syncthingtray-qt6` stayed in the `aur` role's list of names
+dropped from the AUR after the official `syncthingtray` package began to
+provide that name. Every run removed `syncthingtray` and a later role
+reinstalled it, which surfaced as a failed install once two threads raced.
+**Root cause:** `community.general.pacman` resolves a name that is neither
+installed nor in the repos under that exact name through
+`pacman --sync --print`, which follows `provides`.
+**Prevention:** Keep `state: absent` cleanup lists to names that nothing
+installs or provides. Before adding or keeping a name, run
+`pacman --sync --print-format %n <name>`: a hit names a package to leave
+alone.
+**Verification:** A rerun leaves no `pacman --remove` line in
+`/var/log/pacman.log` for a package another role installs.
+
 ### [2026-12-04] Per-host report names left rerun-failed on a stale report
 
 **Mistake:** The fleet run made the resilience writer name the controller's
@@ -239,7 +292,8 @@ outside Ansible.
 **Prevention:** When an artifact name gains a variant, grep its readers
 (`git grep <name> -- scripts Makefile`) and give them the same rule. A
 reader that picks "the latest" must also prove the file belongs to this
-machine: shared home directories hold one report per machine.
+machine: shared home directories hold one report per machine. Prove it on
+every path that resolves a report, the fallback to the default name included.
 **Verification:** With an older clean `failures.json` next to a newer
 `failures.<host>.json` that lists a failure, `make rerun-failed` reruns that
 role; `tests/test_rerun_failed.py::TestNewestOwnReport` pins the rule.

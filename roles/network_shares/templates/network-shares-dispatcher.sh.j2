@@ -67,4 +67,8 @@ else
     for _path in $MOUNT_PATHS; do
         mountpoint -q "$_path" && umount -f -l "$_path" 2>/dev/null
     done
+    # mountpoint -q exits 32 for a plain directory; an uneventful disarm must
+    # not leak that status (NetworkManager logs a dispatcher failure and the
+    # role's --apply handler would fail the play off the trusted network).
+    exit 0
 fi

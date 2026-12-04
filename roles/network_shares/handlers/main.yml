@@ -29,7 +29,7 @@
   # keeps them running; the boot-enabled automount takes over at reboot.
   when:
     - network_shares_mode == 'persistent'
-    - ansible_facts["mounts"] | selectattr("mount", "equalto", item.path) | list | length == 0
+    - item.path not in network_shares_mount_points.stdout_lines
 
 - name: Start managed mount units under automount control (persistent)
   become: true

@@ -78,10 +78,14 @@ cp inventory/hosts.example.yml inventory/hosts.yml
 ```
 
 Keep the `localhost` entry: `make push` with no `LIMIT` configures the whole
-fleet, this machine included. Then add one entry per machine under
-`all.hosts`, and put the entries into groups under `children` (any names you
-like) to select them with `LIMIT=<group>` or share variables through
-`inventory/group_vars/<group>.yml`:
+fleet, this machine included. List every machine exactly once: this one is
+that entry, so do not add it again under its own hostname to put it in a
+group. Ansible would configure it twice, in parallel, and the two runs
+collide on pacman's database lock, shared git clones and builds. To include
+it in a group run, select both: `make push LIMIT=laptops,localhost`. Then
+add one entry per machine under `all.hosts`, and put the entries into
+groups under `children` (any names you like) to select them with
+`LIMIT=<group>` or share variables through `inventory/group_vars/<group>.yml`:
 
 ```yaml
 ---
