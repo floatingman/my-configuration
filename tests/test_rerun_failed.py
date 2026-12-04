@@ -6,6 +6,7 @@ packages) is exercised.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -187,7 +188,178 @@ class TestReportPathResolution:
             'resilience_report_path: "{{ playbook_dir }}/x.json"\n', encoding="utf-8"
         )
         monkeypatch.setattr(rerun_failed, "GROUP_VARS_DIR", gv)
+        monkeypatch.setattr(
+            rerun_failed, "DEFAULT_REPORT", tmp_path / "cache" / "failures.json"
+        )
         assert rerun_failed.default_report_path() == rerun_failed.DEFAULT_REPORT
+
+
+def _own_report(directory, name, failures=(), mtime=0, **extra):
+    path = directory / name
+    path.write_text(
+        json.dumps(
+            {
+                "status": "complete",
+                "failure_count": len(failures),
+                "failures": failures,
+                **extra,
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def _read_then_remove(trigger, victim):
+    """A report reader that removes `victim` after reading `trigger`."""
+    real_read = rerun_failed._read_report_quietly
+
+    def read(path):
+        report = real_read(path)
+        if path.name == trigger.name:
+            victim.unlink()
+        return report
+
+    return read
+
+
+@pytest.fixture
+def report_dir(tmp_path, monkeypatch):
+    """The default report location, cut off from the real machine."""
+    monkeypatch.setattr(rerun_failed, "DEFAULT_REPORT", tmp_path / "cache" / "failures.json")
+    monkeypatch.setattr(rerun_failed, "GROUP_VARS_DIR", tmp_path / "no-group-vars")
+    monkeypatch.delenv(rerun_failed.ENV_REPORT_VAR, raising=False)
+    monkeypatch.setattr(rerun_failed.socket, "gethostname", lambda: "tracks.lan")
+    rerun_failed.DEFAULT_REPORT.parent.mkdir()
+    return rerun_failed.DEFAULT_REPORT.parent
+
+
+class TestNewestOwnReport:
+    """After a multi-host run this machine's report is failures.<host>.json."""
+
+    def test_newer_per_host_report_supersedes_older_single_host_one(
+        self, report_dir, capsys
+    ):
+        _own_report(report_dir, "failures.json", mtime=100)
+        newer = _own_report(
+            report_dir,
+            "failures.localhost.json",
+            [{"kind": "role", "role": "media", "error": "x"}],
+            mtime=200,
+            hostname="tracks",
+        )
+
+        assert rerun_failed.default_report_path() == newer
+        assert rerun_failed.main(["--tags-only"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out.strip() == "media"
+        assert "make rerun-failed covers this machine only" in captured.err
+
+    def test_newer_single_host_report_still_wins(self, report_dir):
+        newer = _own_report(report_dir, "failures.json", mtime=300)
+        _own_report(report_dir, "failures.localhost.json", mtime=200, hostname="tracks")
+
+        assert rerun_failed.default_report_path() == newer
+
+    def test_another_machines_newer_report_is_not_read(self, report_dir, capsys):
+        """A shared home directory holds one report per machine."""
+        own = _own_report(
+            report_dir,
+            "failures.json",
+            [{"kind": "role", "role": "media", "error": "x"}],
+            mtime=100,
+        )
+        _own_report(
+            report_dir,
+            "failures.media-vm.json",
+            [{"kind": "role", "role": "base", "error": "x"}],
+            mtime=300,
+            hostname="media-vm",
+        )
+
+        assert rerun_failed.default_report_path() == own
+        assert rerun_failed.main(["--tags-only"]) == 0
+        assert capsys.readouterr().out.strip() == "media"
+
+    def test_custom_inventory_name_is_recognised_by_hostname(self, report_dir, capsys):
+        desk = _own_report(
+            report_dir, "failures.desk.json", mtime=200, hostname="Tracks.LAN"
+        )
+        _own_report(report_dir, "failures.json", mtime=100)
+
+        assert rerun_failed.default_report_path() == desk
+        assert rerun_failed.main([]) == 0
+        assert "make rerun-failed covers this machine only" in capsys.readouterr().err
+
+    def test_reports_without_hostname_are_judged_by_name(self, report_dir):
+        """Older reports predate the hostname field: only known names count."""
+        for name in (
+            "failures.localhost.json",
+            "failures.tracks.json",
+            "failures.Tracks.json",
+            "failures.tracks.lan.json",
+        ):
+            _own_report(report_dir, name, mtime=200)
+            assert rerun_failed.default_report_path() == report_dir / name
+            (report_dir / name).unlink()
+        _own_report(report_dir, "failures.desk.json", mtime=200)
+        _own_report(report_dir, "failures.json", mtime=100)
+
+        assert rerun_failed.default_report_path() == report_dir / "failures.json"
+
+    def test_no_own_report_falls_back_to_the_default_path(self, report_dir, capsys):
+        _own_report(
+            report_dir, "failures.media-vm.json", mtime=300, hostname="media-vm"
+        )
+
+        assert rerun_failed.default_report_path() == rerun_failed.DEFAULT_REPORT
+        assert rerun_failed.main(["--tags-only"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "\n"
+        assert captured.err == ""
+
+    def test_another_machines_default_report_is_not_read(self, report_dir, capsys):
+        """With no report of its own, another machine's failures.json is ignored."""
+        _own_report(
+            report_dir,
+            "failures.json",
+            [{"kind": "role", "role": "base", "error": "x"}],
+            mtime=300,
+            hostname="media-vm",
+        )
+
+        assert rerun_failed.default_report_path() == report_dir / "failures.tracks.json"
+        assert rerun_failed.main([]) == 0
+        captured = capsys.readouterr()
+        assert "base" not in captured.out
+        assert "multi-host run" not in captured.err
+        assert "No failure report" in captured.err
+
+    def test_report_removed_before_its_mtime_is_read_is_skipped(
+        self, report_dir, monkeypatch
+    ):
+        """A run starting meanwhile can remove a report mid-comparison."""
+        own = _own_report(report_dir, "failures.tracks.json", mtime=200)
+        doomed = _own_report(report_dir, "failures.localhost.json", mtime=300)
+        monkeypatch.setattr(
+            rerun_failed, "_read_report_quietly", _read_then_remove(doomed, doomed)
+        )
+
+        assert rerun_failed.default_report_path() == own
+
+    def test_newest_report_removed_before_the_comparison_is_skipped(
+        self, report_dir, monkeypatch
+    ):
+        """The newest report so far can be removed before a later comparison."""
+        own = _own_report(report_dir, "failures.tracks.json", mtime=200)
+        doomed = _own_report(report_dir, "failures.localhost.json", mtime=300)
+        # Reading the older report, compared last, removes the newest one.
+        monkeypatch.setattr(
+            rerun_failed, "_read_report_quietly", _read_then_remove(own, doomed)
+        )
+
+        assert rerun_failed.default_report_path() == own
 
 
 class TestProfileRestoreDict:

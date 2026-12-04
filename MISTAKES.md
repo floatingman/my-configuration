@@ -279,3 +279,21 @@ installs or provides. Before adding or keeping a name, run
 alone.
 **Verification:** A rerun leaves no `pacman --remove` line in
 `/var/log/pacman.log` for a package another role installs.
+
+### [2026-12-04] Per-host report names left rerun-failed on a stale report
+
+**Mistake:** The fleet run made the resilience writer name the controller's
+report `failures.<host>.json`, but `scripts/rerun_failed.py` went on reading
+only `failures.json`. After a `make push` that rescued failures,
+`make rerun-failed` answered from an older single-host run's report.
+**Root cause:** Changed the artifact's file name in `tasks/resilience/`
+without revisiting the plain-Python reader that resolves the same path
+outside Ansible.
+**Prevention:** When an artifact name gains a variant, grep its readers
+(`git grep <name> -- scripts Makefile`) and give them the same rule. A
+reader that picks "the latest" must also prove the file belongs to this
+machine: shared home directories hold one report per machine. Prove it on
+every path that resolves a report, the fallback to the default name included.
+**Verification:** With an older clean `failures.json` next to a newer
+`failures.<host>.json` that lists a failure, `make rerun-failed` reruns that
+role; `tests/test_rerun_failed.py::TestNewestOwnReport` pins the rule.

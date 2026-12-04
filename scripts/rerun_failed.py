@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Pick the roles to rerun from the resilience failure report.
 
-Reads the report written during every playbook run (default
-``~/.cache/my-configuration/failures.json``; honors a ``resilience_report_path``
-set in group_vars, see tasks/resilience/write-report.yml), maps each failed
+Reads the report written during every playbook run (the newest report this
+machine wrote in ``~/.cache/my-configuration/``: ``failures.json``, or
+``failures.<host>.json`` after a multi-host run; honors a
+``resilience_report_path`` set in group_vars, see
+tasks/resilience/write-report.yml), maps each failed
 role to its playbook tags by parsing play.yml, and prints the comma-separated
 tag list plus the -e arguments that restore the original run's profile
 context, for:
@@ -25,10 +27,11 @@ import argparse
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -38,6 +41,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 from profile_dispatcher import extract_playbook_roles  # noqa: E402
 
 DEFAULT_REPORT = Path("~/.cache/my-configuration/failures.json").expanduser()
+# A multi-host run names each host's report failures.<inventory host>.json.
+_REPORT_STEM = "failures"
 ENV_REPORT_VAR = "RESILIENCE_FAILURES_PATH"
 GROUP_VARS_DIR = REPO_ROOT / "group_vars" / "all"
 # group_vars precedence: base.yml first, machine-local local.yml overrides.
@@ -103,14 +108,103 @@ def report_path_from_group_vars() -> Optional[Path]:
     return Path(expanded).expanduser()
 
 
+def _machine_label(value: str) -> str:
+    """Lower-cased first label of a hostname (`Tracks.LAN` -> `tracks`)."""
+    return value.strip().split(".")[0].lower()
+
+
+def _is_per_host_report(path: Path) -> bool:
+    """True for the writer's multi-host name, `failures.<inventory host>.json`."""
+    return path.name != DEFAULT_REPORT.name and path.name.startswith(
+        f"{_REPORT_STEM}."
+    )
+
+
+def _name_claims_this_machine(path: Path) -> bool:
+    """True when the file name alone denotes a report of this machine."""
+    if path.name == DEFAULT_REPORT.name:
+        return True
+    suffix = path.name[len(_REPORT_STEM) + 1 : -len(".json")]
+    here = _machine_label(socket.gethostname())
+    # The inventory name is written verbatim: `Tracks` and `tracks.lan` name
+    # this machine as surely as `tracks`.
+    return _machine_label(suffix) in ("localhost", here)
+
+
+def _written_on_this_machine(path: Path, report: dict) -> bool:
+    """True when `report`, loaded from `path`, was written on this machine.
+
+    A report records the hostname of the machine that wrote it. Reports
+    without that field (older playbook, or a run that gathered no facts)
+    can only be judged by their file name.
+    """
+    recorded = _machine_label(str(report.get("hostname") or ""))
+    if recorded:
+        return recorded == _machine_label(socket.gethostname())
+    return _name_claims_this_machine(path)
+
+
+def _read_report_quietly(path: Path) -> Optional[dict]:
+    """Like load_report(), but an unreadable file counts as absent."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def newest_report_path(directory: Path) -> Optional[Path]:
+    """Newest report in `directory` that this machine wrote; None if there is none.
+
+    Single-host and multi-host runs leave differently named reports next to
+    each other, and a shared home directory also holds other machines'
+    reports, so only this machine's newest report describes the last run.
+    A report that a run starting meanwhile removes counts as absent.
+    """
+    candidates = [
+        path
+        for pattern in (DEFAULT_REPORT.name, f"{_REPORT_STEM}.*.json")
+        for path in directory.glob(pattern)
+    ]
+    owned: List[Tuple[float, Path]] = []
+    for candidate in sorted(candidates):
+        report = _read_report_quietly(candidate)
+        if report is None or not _written_on_this_machine(candidate, report):
+            continue
+        try:
+            owned.append((candidate.stat().st_mtime, candidate))
+        except OSError:
+            # A run that started meanwhile removed it after it was read.
+            continue
+    # Newest first; the stable sort keeps name order among equal mtimes.
+    owned.sort(key=lambda entry: entry[0], reverse=True)
+    for _, candidate in owned:
+        # A report removed meanwhile must not shadow one that is still there.
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def default_report_path() -> Path:
-    """Report path: $RESILIENCE_FAILURES_PATH, group_vars, else the default."""
+    """Report path: $RESILIENCE_FAILURES_PATH, group_vars, else the newest own."""
     env = os.environ.get(ENV_REPORT_VAR)
     if env:
         return Path(env).expanduser()
     from_group_vars = report_path_from_group_vars()
     if from_group_vars is not None:
         return from_group_vars
+    newest = newest_report_path(DEFAULT_REPORT.parent)
+    if newest is not None:
+        return newest
+    default = _read_report_quietly(DEFAULT_REPORT)
+    if default is not None and not _written_on_this_machine(DEFAULT_REPORT, default):
+        # Another machine's `failures.json` (shared home directory) must not read
+        # as this machine's last run. The name this machine's own report takes
+        # loads as absent: newest_report_path() skips it only when unreadable.
+        return DEFAULT_REPORT.with_name(
+            f"{_REPORT_STEM}.{_machine_label(socket.gethostname())}.json"
+        )
     return DEFAULT_REPORT
 
 
@@ -356,7 +450,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--report",
         default=None,
-        help=f"Failure report path (default: ${ENV_REPORT_VAR}, group_vars resilience_report_path, or {DEFAULT_REPORT})",
+        help=f"Failure report path (default: ${ENV_REPORT_VAR}, group_vars resilience_report_path, or the newest of {DEFAULT_REPORT.parent}/failures*.json written by this machine)",
     )
     parser.add_argument(
         "--playbook",
@@ -389,6 +483,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("")
         return 0
 
+    if not args.report and not args.write_extra_vars and _is_per_host_report(report_path):
+        print(
+            f"note: {report_path} is this machine's report of a multi-host run;"
+            " make rerun-failed covers this machine only (another host:"
+            " make push LIMIT=<host> TAGS=<failed tags>)",
+            file=sys.stderr,
+        )
     _warn_incomplete(report)
 
     if args.write_extra_vars:
