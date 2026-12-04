@@ -281,7 +281,12 @@ class TestNewestOwnReport:
 
     def test_reports_without_hostname_are_judged_by_name(self, report_dir):
         """Older reports predate the hostname field: only known names count."""
-        for name in ("failures.localhost.json", "failures.tracks.json"):
+        for name in (
+            "failures.localhost.json",
+            "failures.tracks.json",
+            "failures.Tracks.json",
+            "failures.tracks.lan.json",
+        ):
             _own_report(report_dir, name, mtime=200)
             assert rerun_failed.default_report_path() == report_dir / name
             (report_dir / name).unlink()

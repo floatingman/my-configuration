@@ -125,7 +125,10 @@ def _name_claims_this_machine(path: Path) -> bool:
     if path.name == DEFAULT_REPORT.name:
         return True
     suffix = path.name[len(_REPORT_STEM) + 1 : -len(".json")]
-    return suffix in ("localhost", _machine_label(socket.gethostname()))
+    here = _machine_label(socket.gethostname())
+    # The inventory name is written verbatim: `Tracks` and `tracks.lan` name
+    # this machine as surely as `tracks`.
+    return _machine_label(suffix) in ("localhost", here)
 
 
 def _written_on_this_machine(path: Path, report: dict) -> bool:
