@@ -170,6 +170,25 @@
             _resilience_role: microcode
           tags: always
     # -------------------------------------------------------------------------
+    # Sudo (Arch + Fedora)
+    # -------------------------------------------------------------------------
+    - name: Resilient role wrapper for sudo
+      block:
+        - name: Run role sudo
+          ansible.builtin.import_role:
+            name: sudo
+          when: _is_arch or _is_fedora
+          tags: ["sudo"]
+      rescue:
+        - name: Record failure of role sudo
+          ansible.builtin.include_tasks:
+            file: tasks/resilience/record-role-failure.yml
+            apply:
+              tags: always
+          vars:
+            _resilience_role: sudo
+          tags: always
+    # -------------------------------------------------------------------------
     # Universal System Configuration
     # -------------------------------------------------------------------------
     - name: Resilient role wrapper for archive

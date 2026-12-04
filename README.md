@@ -309,6 +309,10 @@ generated `play.yml` re-resolves the manifest at run time from
 os-annotated and skip on Fedora; the universal roles carry Fedora arms (dnf
 package maps, Wayland-safe gates) verified against the Fedora repositories.
 
+The `sudo` role runs on Fedora as well as Arch, so `sudo_without_password`
+takes effect there too: a Fedora machine asks for the sudo password only
+until its first run.
+
 Quick start on a fresh Fedora machine:
 
 ```sh

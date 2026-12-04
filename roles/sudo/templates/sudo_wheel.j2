@@ -1,0 +1,1 @@
+{{ '%wheel ALL=(ALL) NOPASSWD: ALL' if sudo_without_password | bool else '%wheel ALL=(ALL) ALL' }}

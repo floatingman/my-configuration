@@ -1,0 +1,7 @@
+---
+# Passwordless sudo for %wheel; group_vars/all/base.yml turns it on.
+sudo_without_password: false
+# Login this role promotes to passwordless sudo: the primary user, which
+# group_vars/all/base.yml sets as user.name. Required: the role refuses to run
+# without it.
+sudo_user: "{{ user.name }}"
