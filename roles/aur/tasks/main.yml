@@ -68,6 +68,9 @@
 # Names that no longer exist in ANY repo cannot go through yay -R: on
 # machines where they were never installed, yay aborts with "target not
 # found". The pacman module treats absent-and-missing as a clean no-op.
+# Keep it to names nothing provides: the module resolves a name through
+# `pacman --sync --print`, so a name another package provides removes that
+# package (syncthingtray-qt6 is now provided by the official syncthingtray).
 - name: Remove packages dropped from the AUR entirely
   community.general.pacman:
     name:
@@ -76,7 +79,6 @@
       - autotiling
       - protonmail-bridge
       - protonmail-bridge-core
-      - syncthingtray-qt6
       - gdm-plymouth
     state: absent
   become: true
