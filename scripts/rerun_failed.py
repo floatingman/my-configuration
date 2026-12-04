@@ -8,10 +8,14 @@ tasks/resilience/). It maps each host's failed roles to their playbook tags by
 parsing play.yml and replays those tags on exactly the hosts where they
 failed, through the inventory and make target of that run. Without a record
 (a run that never reached its pre_tasks) it falls back to this machine's own
-report, the newest of ``failures.json`` and ``failures.<host>.json``.
+report.
 
-The other modes only look at this machine's report and print the tag list or
-the -e arguments that restore the original run's profile context, for:
+The other modes only look at this machine's report, the newest one this
+machine wrote in ``~/.cache/my-configuration/`` (``failures.json``, or
+``failures.<host>.json`` after a multi-host run; honors a
+``resilience_report_path`` set in group_vars, see
+tasks/resilience/write-report.yml), and print the tag list or the -e
+arguments that restore the original run's profile context, for:
 
     make configure TAGS="<tags>" ANSIBLE_EXTRA="<-e ... restore args>"
 

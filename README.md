@@ -229,9 +229,10 @@ controller (where `profiles/` and `scripts/` live) while every role still
 resolves from the target host's own variables and facts. The resilience
 report is written per host (`~/.cache/my-configuration/failures.json`, or
 `failures.<host>.json` when a run targets several hosts, since fleet machines
-can share a home directory) and mirrored onto the controller, so
-`make rerun-failed` reruns each host's failed roles on that host after a
-`make push` as well; see "Rerunning only the failed parts".
+can share a home directory) and mirrored onto the controller, so after a
+`make push` `make rerun-failed` reruns each host's failed roles on that host;
+see "Rerunning only the failed parts". Without that record it reads the
+newest report written on the machine it runs on.
 
 ## Windows machines
 
@@ -741,7 +742,8 @@ a machine-readable report to `~/.cache/my-configuration/failures.json`
 value from `group_vars`, so set it there and not in `host_vars`, and keep the
 `lookup('env','HOME')` form of the example in `group_vars/all/base.yml`: the
 rerun resolves the path in plain Python, without facts, and no other form;
-after a multi-host run the report is named `failures.<host>.json`, and every
+after a multi-host run the report is named `failures.<host>.json`, the rerun
+reads the newest report written on this machine under either name, and every
 run also mirrors each host's report onto the controller (see below);
 reports are also written for `--check` runs, tagged
 `check_mode: true`). Each entry records the kind (`role` or `package`), the
