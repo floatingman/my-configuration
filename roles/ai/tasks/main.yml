@@ -80,16 +80,24 @@
 - name: Include Orca tasks
   ansible.builtin.include_tasks: orca.yml
 
-# asdf 0.16+ (Go) ships BOTH the Go binary (/opt/asdf/asdf) and a legacy bash
-# wrapper (/opt/asdf/bin/asdf) that prints the "upgrade to 0.16" migration
-# notice on EVERY invocation. The shims under /opt/asdf/shims exec bin/asdf, so
-# without this every node/npm/... call prints the notice and runs through the
-# legacy bash path. Point bin/asdf at the Go binary so shims use it: no notice,
-# and the (working) Go exec path. asdf 0.18 writes fresh shims as
-# `exec asdf exec ...` (bare asdf on PATH -> /usr/local/bin/asdf -> Go), so this
-# also keeps those correct. The asdf role re-clones the repo each run (restoring
-# the legacy bin/asdf), so this must run after asdf and is idempotent.
-- name: Point asdf bin/asdf at the Go binary (silence legacy migration notice)
+# asdf 0.16-0.18 shipped a legacy bash wrapper (/opt/asdf/bin/asdf) that prints
+# the "upgrade to 0.16" migration notice on EVERY invocation; shims written by
+# older asdf exec bin/asdf, so without this every node/npm/... call prints the
+# notice and runs through the legacy bash path. asdf 0.18+ writes fresh shims as
+# `exec asdf exec ...` (bare asdf on PATH -> /usr/local/bin/asdf -> Go), and
+# 0.20+ ships no bin/ at all. The asdf role creates bin/ and keeps this symlink
+# (it is what older shims exec), so this is only a belt-and-braces re-assert
+# after ai runs: remove it once every machine is on asdf 0.20+.
+- name: Ensure /opt/asdf/bin exists
+  ansible.builtin.file:
+    path: /opt/asdf/bin
+    state: directory
+    owner: root
+    group: devtools
+    mode: "0755"
+  become: true
+
+- name: Point asdf bin/asdf at the Go binary (silence migration notice)
   ansible.builtin.file:
     src: /opt/asdf/asdf
     dest: /opt/asdf/bin/asdf

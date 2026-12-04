@@ -67,6 +67,7 @@
     dest: "/home/{{ user.name }}/git/neovim"
     depth: 1
     version: master
+    force: true
   when: editors_nvim_needs_build
 
 - name: Build and install neovim
