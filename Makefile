@@ -171,16 +171,8 @@ APPLY_SHORTCUTS := \
 	update-tools=asdf,dotfiles,homebrew
 
 .PHONY: rerun-failed
-rerun-failed: req-playbook pip-deps ## Rerun only the roles that failed in the last playbook run
-	@set -e; \
-		tags="$$($(SCRIPT_PYTHON) scripts/rerun_failed.py --tags-only)"; \
-		extra="$$($(SCRIPT_PYTHON) scripts/rerun_failed.py --write-extra-vars)"; \
-		if [ -z "$$tags" ]; then \
-			echo 'Nothing to rerun: the last run recorded no failures (or left no report).'; \
-		else \
-			echo "Rerunning failed roles: $$tags$$([ -n "$$extra" ] && echo " (with: $$extra)")"; \
-			$(MAKE) --no-print-directory configure TAGS="$$tags" ANSIBLE_EXTRA="$$extra"; \
-		fi
+rerun-failed: req-playbook pip-deps ## Rerun the roles that failed in the last run, on the hosts where they failed
+	@ANSIBLE_EXTRA="$(ANSIBLE_EXTRA)" $(SCRIPT_PYTHON) scripts/rerun_failed.py --rerun
 
 .PHONY: apply
 ifeq ($(strip $(WHAT)),)

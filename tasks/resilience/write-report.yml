@@ -20,10 +20,42 @@
 # inventory name, and rerun-failed needs the hostname to tell this machine's
 # report from another machine's when a home directory is shared.
 #
+# The same report is mirrored on the controller on every write, as
+# <report dir>/last-run/<inventory host>.json, so after a fleet run
+# `make rerun-failed` finds every host's failures in one place (init.yml
+# starts the record these mirrors belong to).
+#
 # check_mode: false so --check runs produce the report too (it only
 # describes the run; it does not configure the machine).
 
 - name: Write the resilience report even if the filesystem objects
+  vars:
+    # Single-expression dict: nested templated scalars keep their native
+    # types (int/bool) on every ansible-core generation; one expression
+    # per value would render as strings on older cores.
+    _resilience_report: >-
+      {{ {'status': _resilience_report_status,
+           'generated_at': now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ'),
+           'check_mode': ansible_check_mode,
+           'host': inventory_hostname,
+           'hostname': ansible_facts['hostname'] | default(''),
+           'playbook': 'play.yml',
+           'profile': profile | default(''),
+           'display_manager': display_manager | default(''),
+           'desktop_environment': desktop_environment | default(''),
+           'disabled_roles': (['i3'] if (disable_i3 | default(false) | bool)
+                              else []) + (['hyprland'] if (disable_hyprland | default(false) | bool)
+                              else []) + (['gnome'] if (disable_gnome | default(false) | bool)
+                              else []) + (['awesomewm'] if (disable_awesomewm | default(false) | bool)
+                              else []) + (['kde'] if (disable_kde | default(false) | bool) else []),
+           'laptop': laptop | default(none),
+           'user_environment': user_environment | default(none),
+           'bluetooth_disable': (bluetooth['disable'] | default(none)) if (bluetooth is defined and bluetooth is mapping) else none,
+           'run_tags': ansible_run_tags,
+           'skip_tags': ansible_skip_tags,
+           'failure_count': (_resilience_failures | default([])) | length,
+           'failures': _resilience_failures | default([]),
+           'rerun_hint': 'make rerun-failed'} }}
   block:
     - name: Ensure the resilience report directory exists
       ansible.builtin.file:
@@ -43,40 +75,23 @@
           else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
           ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json' }}
         mode: "0644"
+      check_mode: false
+
+    - name: Mirror the report into the controller's last-run record
+      ansible.builtin.copy:
+        content: "{{ _resilience_report | to_nice_json }}"
+        dest: "{{ _resilience_last_run_dir }}/{{ inventory_hostname }}.json"
+        mode: "0644"
       vars:
-        # Single-expression dict: nested templated scalars keep their native
-        # types (int/bool) on every ansible-core generation; one expression
-        # per value would render as strings on older cores.
-        _resilience_report: >-
-          {{ {'status': _resilience_report_status,
-               'generated_at': now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ'),
-               'check_mode': ansible_check_mode,
-               'host': inventory_hostname,
-               'hostname': ansible_facts['hostname'] | default(''),
-               'playbook': 'play.yml',
-               'profile': profile | default(''),
-               'display_manager': display_manager | default(''),
-               'desktop_environment': desktop_environment | default(''),
-               'disabled_roles': (['i3'] if (disable_i3 | default(false) | bool)
-                                  else []) + (['hyprland'] if (disable_hyprland | default(false) | bool)
-                                  else []) + (['gnome'] if (disable_gnome | default(false) | bool)
-                                  else []) + (['awesomewm'] if (disable_awesomewm | default(false) | bool)
-                                  else []) + (['kde'] if (disable_kde | default(false) | bool) else []),
-               'laptop': laptop | default(none),
-               'user_environment': user_environment | default(none),
-               'bluetooth_disable': (bluetooth['disable'] | default(none)) if (bluetooth is defined and bluetooth is mapping) else none,
-               'run_tags': ansible_run_tags,
-               'skip_tags': ansible_skip_tags,
-               'failure_count': (_resilience_failures | default([])) | length,
-               'failures': _resilience_failures | default([]),
-               'rerun_hint': 'make rerun-failed'} }}
+        _resilience_last_run_dir: >-
+          {{ (resilience_report_path if resilience_report_path is defined
+              else lookup('env', 'HOME') ~ '/.cache/my-configuration/failures.json') | dirname }}/last-run
+      delegate_to: localhost
       check_mode: false
   rescue:
-    - name: Warn that the report file could not be written
+    - name: Warn that the report or its mirror could not be written
       ansible.builtin.debug:
         msg: >-
-          Could not write the resilience report to
-          {{ resilience_report_path if resilience_report_path is defined
-          else ansible_facts['user_dir'] ~ '/.cache/my-configuration/failures'
-          ~ ('.' ~ inventory_hostname if (ansible_play_hosts_all | length > 1) else '') ~ '.json' }}
-          ({{ ansible_failed_result.msg | default('unknown error') }}).
+          Could not write the resilience report ({{ ansible_failed_task.name | default('unknown task') }}):
+          {{ ansible_failed_result.msg | default('unknown error') }}.
+          The run continues, but `make rerun-failed` may not see this host's failures.

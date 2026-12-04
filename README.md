@@ -229,10 +229,10 @@ controller (where `profiles/` and `scripts/` live) while every role still
 resolves from the target host's own variables and facts. The resilience
 report is written per host (`~/.cache/my-configuration/failures.json`, or
 `failures.<host>.json` when a run targets several hosts, since fleet machines
-can share a home directory). `make rerun-failed` reads the newest report
-written on the machine it runs on, so after `make push` on the controller it
-reruns the controller's own failed roles. It stays a per-machine tool: rerun
-another host's failures with `make push LIMIT=<host> TAGS=...`.
+can share a home directory) and mirrored onto the controller, so after a
+`make push` `make rerun-failed` reruns each host's failed roles on that host;
+see "Rerunning only the failed parts". Without that record it reads the
+newest report written on the machine it runs on.
 
 ## Windows machines
 
@@ -632,7 +632,7 @@ list-profiles                 List all available configuration profiles
 list-tags                     List all available tags in the playbook
 pip-deps                      Ensure pyyaml is available (injects into pipx ansible environment)
 pytest                        Run Python test suite with pytest
-rerun-failed                  Rerun only the roles that failed in the last playbook run
+rerun-failed                  Rerun the roles that failed in the last run, on the hosts where they failed
 setup                         One-shot fresh-system setup: install pipx + PATH, then ansible
 sync-playbook                 Show drift between play.yml and profile definitions
 syntax-check                  Check playbook syntax
@@ -742,8 +742,9 @@ a machine-readable report to `~/.cache/my-configuration/failures.json`
 value from `group_vars`, so set it there and not in `host_vars`, and keep the
 `lookup('env','HOME')` form of the example in `group_vars/all/base.yml`: the
 rerun resolves the path in plain Python, without facts, and no other form;
-after a multi-host run the report is named `failures.<host>.json` and the
-rerun reads the newest report written on this machine under either name;
+after a multi-host run the report is named `failures.<host>.json`, the rerun
+reads the newest report written on this machine under either name, and every
+run also mirrors each host's report onto the controller (see below);
 reports are also written for `--check` runs, tagged
 `check_mode: true`). Each entry records the kind (`role` or `package`), the
 role, the failing task, and the error message; packages whose AUR probe
@@ -760,25 +761,41 @@ on such a partial report. It also records the run's profile context
 affected roles:
 
 ```sh
-make rerun-failed            # reads the report, runs make configure TAGS=<failed roles>
+make rerun-failed            # reruns each host's failed roles on that host
 # or explicitly:
 make configure TAGS="media,aur"
 ```
 
-`make rerun-failed` maps each failed role to its playbook tag (e.g.
-`ansible-role-packages` -> `packages`), deduplicates them, and runs the same
-tag-validated `configure` target. When there is nothing to rerun it says so
-and exits 0. Package-level failures are attributed to the role that owns the
-list (`base_packages` -> `base`, `aur.packages` -> `aur`). If the failed run
-was started with selection context (`make profile-hyprland`, or manual
-`-e profile=... desktop_environment=... display_manager=...`, or overlay
-selectors like `-e laptop=true`), the rerun restores it: the overrides are
-written to `rerun-extra-vars.json` next to the failure report and loaded
-with a single `-e @<file>` argument (inline JSON cannot survive the
-Makefile's argument expansion), so the failed roles are actually
-re-selected instead of being skipped by their `when:`/overlay conditions.
-`make configure` accepts `ANSIBLE_EXTRA="-e key=value ..."` for any other
-ad-hoc extra vars the same way.
+Every run keeps a record of itself on the controller, in `last-run/` next to
+the reports: `run.json` names the inventory and the hosts the run covered,
+and `<host>.json` mirrors each host's report as the run goes (a host that
+went unreachable mid-run stays on record with the failures collected so
+far). `make rerun-failed` reads that record, maps each host's failed roles to
+their playbook tags (e.g. `ansible-role-packages` -> `packages`) and reruns
+those tags on exactly the hosts where they failed, through the inventory and
+make target of that run (`make push` for the fleet inventory, `make
+configure` otherwise). Hosts that failed the same roles and need the same
+restored context (below) share one run. When there is nothing to rerun it
+says so and exits 0. Package-level failures are
+attributed to the role that owns the list (`base_packages` -> `base`,
+`aur.packages` -> `aur`).
+
+A host of the last run that left no report on the controller (it was
+unreachable or never started) is named and not rerun, and the command exits
+non-zero, as it does when a rerun fails or never reaches its host. `make
+rerun-failed ANSIBLE_EXTRA="--check"` dry-runs the rerun.
+
+A run started with selection context (`make profile-hyprland`, or manual `-e
+profile=... desktop_environment=... display_manager=...`, or overlay selectors
+like `-e laptop=true`) gets that context restored on rerun, host by host: the
+overrides recorded in each host's report are written to
+`last-run/rerun-extra-vars-<id>.json` next to the reports, one file per
+distinct set of overrides, and loaded with a single `-e @<file>` argument
+(inline JSON cannot survive the Makefile's argument expansion), so the failed
+roles are actually re-selected instead of being skipped by their
+`when:`/overlay conditions. `make configure` accepts
+`ANSIBLE_EXTRA="-e key=value ..."` for any other ad-hoc extra vars the same
+way.
 
 **Fatal problems.** By default nothing aborts the run. If some role must not
 be skipped, list it in `resilience_fatal_roles` (default `[]`) in
