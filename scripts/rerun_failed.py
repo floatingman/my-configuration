@@ -181,7 +181,18 @@ def default_report_path() -> Path:
     from_group_vars = report_path_from_group_vars()
     if from_group_vars is not None:
         return from_group_vars
-    return newest_report_path(DEFAULT_REPORT.parent) or DEFAULT_REPORT
+    newest = newest_report_path(DEFAULT_REPORT.parent)
+    if newest is not None:
+        return newest
+    default = _read_report_quietly(DEFAULT_REPORT)
+    if default is not None and not _written_on_this_machine(DEFAULT_REPORT, default):
+        # Another machine's `failures.json` (shared home directory) must not read
+        # as this machine's last run. The name this machine's own report takes
+        # loads as absent: newest_report_path() skips it only when unreadable.
+        return DEFAULT_REPORT.with_name(
+            f"{_REPORT_STEM}.{_machine_label(socket.gethostname())}.json"
+        )
+    return DEFAULT_REPORT
 
 
 def load_report(path: Path) -> Optional[dict]:
@@ -447,13 +458,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     report_path = Path(args.report).expanduser() if args.report else default_report_path()
-    if not args.report and not args.write_extra_vars and _is_per_host_report(report_path):
-        print(
-            f"note: {report_path} is this machine's report of a multi-host run;"
-            " make rerun-failed covers this machine only (another host:"
-            " make push LIMIT=<host> TAGS=<failed tags>)",
-            file=sys.stderr,
-        )
     report = load_report(report_path)
     if report is None:
         if not args.tags_only and not args.write_extra_vars:
@@ -466,6 +470,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("")
         return 0
 
+    if not args.report and not args.write_extra_vars and _is_per_host_report(report_path):
+        print(
+            f"note: {report_path} is this machine's report of a multi-host run;"
+            " make rerun-failed covers this machine only (another host:"
+            " make push LIMIT=<host> TAGS=<failed tags>)",
+            file=sys.stderr,
+        )
     _warn_incomplete(report)
 
     if args.write_extra_vars:

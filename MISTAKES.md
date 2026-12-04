@@ -292,7 +292,8 @@ outside Ansible.
 **Prevention:** When an artifact name gains a variant, grep its readers
 (`git grep <name> -- scripts Makefile`) and give them the same rule. A
 reader that picks "the latest" must also prove the file belongs to this
-machine: shared home directories hold one report per machine.
+machine: shared home directories hold one report per machine. Prove it on
+every path that resolves a report, the fallback to the default name included.
 **Verification:** With an older clean `failures.json` next to a newer
 `failures.<host>.json` that lists a failure, `make rerun-failed` reruns that
 role; `tests/test_rerun_failed.py::TestNewestOwnReport` pins the rule.

@@ -301,6 +301,23 @@ class TestNewestOwnReport:
         assert captured.out == "\n"
         assert captured.err == ""
 
+    def test_another_machines_default_report_is_not_read(self, report_dir, capsys):
+        """With no report of its own, another machine's failures.json is ignored."""
+        _own_report(
+            report_dir,
+            "failures.json",
+            [{"kind": "role", "role": "base", "error": "x"}],
+            mtime=300,
+            hostname="media-vm",
+        )
+
+        assert rerun_failed.default_report_path() == report_dir / "failures.tracks.json"
+        assert rerun_failed.main([]) == 0
+        captured = capsys.readouterr()
+        assert "base" not in captured.out
+        assert "multi-host run" not in captured.err
+        assert "No failure report" in captured.err
+
 
 class TestProfileRestoreDict:
     """The rerun must restore the failed run's selection context."""
