@@ -211,6 +211,19 @@ def _own_report(directory, name, failures=(), mtime=0, **extra):
     return path
 
 
+def _read_then_remove(trigger, victim):
+    """A report reader that removes `victim` after reading `trigger`."""
+    real_read = rerun_failed._read_report_quietly
+
+    def read(path):
+        report = real_read(path)
+        if path.name == trigger.name:
+            victim.unlink()
+        return report
+
+    return read
+
+
 @pytest.fixture
 def report_dir(tmp_path, monkeypatch):
     """The default report location, cut off from the real machine."""
@@ -322,6 +335,31 @@ class TestNewestOwnReport:
         assert "base" not in captured.out
         assert "multi-host run" not in captured.err
         assert "No failure report" in captured.err
+
+    def test_report_removed_before_its_mtime_is_read_is_skipped(
+        self, report_dir, monkeypatch
+    ):
+        """A run starting meanwhile can remove a report mid-comparison."""
+        own = _own_report(report_dir, "failures.tracks.json", mtime=200)
+        doomed = _own_report(report_dir, "failures.localhost.json", mtime=300)
+        monkeypatch.setattr(
+            rerun_failed, "_read_report_quietly", _read_then_remove(doomed, doomed)
+        )
+
+        assert rerun_failed.default_report_path() == own
+
+    def test_newest_report_removed_before_the_comparison_is_skipped(
+        self, report_dir, monkeypatch
+    ):
+        """The newest report so far can be removed before a later comparison."""
+        own = _own_report(report_dir, "failures.tracks.json", mtime=200)
+        doomed = _own_report(report_dir, "failures.localhost.json", mtime=300)
+        # Reading the older report, compared last, removes the newest one.
+        monkeypatch.setattr(
+            rerun_failed, "_read_report_quietly", _read_then_remove(own, doomed)
+        )
+
+        assert rerun_failed.default_report_path() == own
 
 
 class TestProfileRestoreDict:
