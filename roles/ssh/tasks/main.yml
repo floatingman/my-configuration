@@ -31,6 +31,49 @@
   notify:
     - Restart sshd
 
+# OpenSSH 10.6 places forwarded ssh-agent sockets in ~/.ssh/agent and creates
+# that directory by opening every path component of the home directory with
+# O_RDONLY|O_DIRECTORY. Fedora's targeted policy lets sshd_session_t traverse
+# /home but not read it, so agent forwarding is refused and every such login
+# logs "avc: denied { read } ... name=home tclass=dir". The rule ships as CIL
+# (files/sshd_agent_socket.cil): `semodule -i` loads it directly, so no policy
+# compiler or extra package is needed.
+- name: Manage SELinux rule for forwarded agent sockets (Fedora)
+  when: ansible_facts["os_family"] == "RedHat" and ansible_facts["selinux"]["status"] | default("") == "enabled"
+  block:
+    - name: Create staging directory for SELinux modules
+      become: true
+      ansible.builtin.file:
+        path: /usr/local/share/my-configuration
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Stage sshd agent-socket SELinux module
+      become: true
+      ansible.builtin.copy:
+        src: sshd_agent_socket.cil
+        dest: /usr/local/share/my-configuration/sshd_agent_socket.cil
+        owner: root
+        group: root
+        mode: "0644"
+      register: ssh_agent_socket_module
+
+    - name: List installed SELinux policy modules
+      become: true
+      ansible.builtin.command:
+        cmd: semodule -l
+      changed_when: false
+      check_mode: false
+      register: ssh_selinux_modules
+
+    - name: Load sshd agent-socket SELinux module
+      become: true
+      ansible.builtin.command:
+        cmd: semodule -i /usr/local/share/my-configuration/sshd_agent_socket.cil
+      when: ssh_agent_socket_module is changed or "sshd_agent_socket" not in ssh_selinux_modules.stdout_lines
+
 - name: Enable and start OpenSSH
   become: true
   ansible.builtin.service:
