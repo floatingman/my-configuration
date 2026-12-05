@@ -1,0 +1,16 @@
+; Forwarded ssh-agent sockets under ~/.ssh/agent on Fedora.
+;
+; OpenSSH 10.6 places forwarded agent sockets in ~/.ssh/agent (its default
+; AgentSocketPath, "user:.ssh/agent") and creates that directory by walking
+; every path component of the user's home directory, opening each one with
+; O_RDONLY|O_DIRECTORY. Fedora's targeted policy lets sshd_session_t traverse
+; /home (search, open) but not read it, so the walk fails there: agent
+; forwarding is refused ("failed to create agent socket parent directory")
+; and every agent-forwarding login logs
+;   avc: denied { read } ... comm=sshd-session name=home tclass=dir
+;
+; `read` is the only permission missing: everything sshd-session needs under
+; ~/.ssh is already granted. Loaded with `semodule -i`, no compiler needed.
+; Remove this file once the distro policy carries the rule.
+
+(allow sshd_session_t home_root_t (dir (read)))
