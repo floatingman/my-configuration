@@ -72,6 +72,9 @@
       become: true
       ansible.builtin.command:
         cmd: semodule -i /usr/local/share/my-configuration/sshd_agent_socket.cil
+      # The when guard is the idempotency mechanism: the command runs only
+      # when the staged file changed or the module is not installed yet.
+      changed_when: true
       when: ssh_agent_socket_module is changed or "sshd_agent_socket" not in ssh_selinux_modules.stdout_lines
 
 - name: Enable and start OpenSSH
