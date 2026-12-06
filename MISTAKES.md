@@ -344,3 +344,59 @@ role's profile entry and `when` chain for the host's OS before proposing a
 manual step, and state the cause.
 **Verification:** The answer names the role, its profile line and why it
 skipped; a manual step is a stopgap with its replacement planned.
+
+### [2026-12-04] A discarded draft stayed installed on the host
+
+**Mistake:** During the SELinux investigation I applied role edits from the
+working tree (a `network-shares-recheck` timer running the dispatcher script
+every 30 s, plus an ad hoc policy module letting `init_t` execute it), then
+later discarded those edits. The host kept the units and the module, the
+refused unit raised ~400 setroubleshoot alerts in three hours, and the
+installed dispatcher script was the stale draft, not the repo template.
+**Root cause:** Treated a clean `git status` as evidence about the host. State
+installed by an experiment survives the deletion of the edits that produced
+it, and nothing in the tree removes drift it never managed.
+**Prevention:** When an experiment installs host state from uncommitted role
+edits, remove that state in the same session before discarding the edits
+(units, priority-400 policy modules, local fcontext rules, staged files).
+Inventory host drift against the tree (`systemctl list-unit-files`,
+`semodule --list=full | awk '$1>=400'`) instead of trusting the worktree.
+**Verification:** `systemctl list-unit-files` and the priority-400 module list
+contain only what the tree installs; re-applying the owning role reports the
+staged files unchanged, and the alert count for the removed signature stays 0.
+
+### [2026-12-04] Root-caused a dispatcher script against the wrong SELinux domain
+
+**Mistake:** Measured denials after running the NM dispatcher script under
+`runcon` in `NetworkManager_dispatcher_t` and designed a workaround (the
+recheck timer above) for permissions the real dispatch path never needed.
+**Root cause:** Assumed the script's file label implies its domain. Fedora's
+policy carries
+`type_transition NetworkManager_dispatcher_t NetworkManager_dispatcher_script_t
+→ NetworkManager_dispatcher_custom_t`: with the stock label, NetworkManager's
+runs execute in the plugin domain, where `systemctl` and `umount` are already
+allowed. The manual `runcon` reproduction also misleads: after a `setcon`, the
+next exec requires `entrypoint`, so children behave unlike a real dispatch.
+**Prevention:** Before designing around a domain, read the `type_transition`
+rules from the loaded policy (setools against
+`/etc/selinux/targeted/policy/policy.*`) or capture the `subj=` of a real
+event with a temporary audit watch (`-F path=… -S execve`); never infer the
+domain from the file label or a runcon reproduction.
+**Verification:** A real NM dispatch shows the script's execve record with the
+domain the analysis assumed, `exit=0`, no dispatcher failure line and no AVC.
+
+### [2026-12-04] A zero count hid a rejected time filter
+
+**Mistake:** A counting helper passed `ausearch -m avc -ts 'MM/DD/YYYY
+HH:MM:SS'`, which this audit userspace rejects ("Invalid start time"), and
+reported 0 denials per client variant; the resulting conclusion (which client
+options trigger the sshd denial) was briefly trusted.
+**Root cause:** The helper swallowed ausearch's error text and printed the
+empty result as a count of zero.
+**Prevention:** Time-window counts must surface the tool's own first line
+(error or result); prefer `-ts recent` plus an awk window over record
+timestamps instead of full date+time arguments. When correlating a trace with
+an AVC, match the final component and the inode (`name=home`, `ino=256`), not
+the absolute path: a dirfd walk opens `"home"` relative to `/`, which a grep
+for `"/home"` never sees.
+**Verification:** A helper run against a known denial returns its count.
