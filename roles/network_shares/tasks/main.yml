@@ -188,6 +188,138 @@
       when: network_shares_mode == 'trusted-network'
       notify: Apply trusted-network mount state
 
+    - name: Install recheck timer (trusted-network)
+      become: true
+      ansible.builtin.template:
+        src: "network-shares-recheck.{{ item }}.j2"
+        dest: "/etc/systemd/system/network-shares-recheck.{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - service
+        - timer
+      when: network_shares_mode == 'trusted-network'
+      notify: Reload systemd units
+
+    - name: Check for recheck timer unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/network-shares-recheck.timer
+      register: network_shares_recheck_timer
+      check_mode: false
+
+    - name: Enable recheck timer (trusted-network)
+      become: true
+      ansible.builtin.systemd:
+        name: network-shares-recheck.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      # Check mode skips the template above, so a fresh machine has no unit
+      # file to enable yet.
+      when:
+        - network_shares_mode == 'trusted-network'
+        - not (ansible_check_mode and not network_shares_recheck_timer.stat.exists)
+
+    - name: Disable recheck timer (persistent mode)
+      become: true
+      ansible.builtin.systemd:
+        name: network-shares-recheck.timer
+        enabled: false
+        state: stopped
+      when:
+        - network_shares_mode == 'persistent'
+        - network_shares_recheck_timer.stat.exists
+
+    - name: Remove recheck timer units (persistent mode)
+      become: true
+      ansible.builtin.file:
+        path: "/etc/systemd/system/network-shares-recheck.{{ item }}"
+        state: absent
+      loop:
+        - service
+        - timer
+      when: network_shares_mode == 'persistent'
+      notify: Reload systemd units
+
+    - name: List shares addressed by a Tailscale IP
+      # The dispatcher's heredoc applies the same rule; keep both in step.
+      # NFS "host:/export" and CIFS "//host/share" both reduce to the host.
+      ansible.builtin.set_fact:
+        network_shares_tailscale_shares: >-
+          {{ network_shares_config.shares
+             | map(attribute='src')
+             | map('regex_replace', '^//', '')
+             | map('split', ':') | map('first')
+             | map('split', '/') | map('first')
+             | select('match', '^100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.][0-9]{1,3}[.][0-9]{1,3}$')
+             | list }}
+
+    - name: Install Tailscale key expiry check
+      become: true
+      ansible.builtin.template:
+        src: tailscale-key-expiry.sh.j2
+        dest: /usr/local/sbin/tailscale-key-expiry
+        owner: root
+        group: root
+        mode: "0755"
+      when: network_shares_tailscale_shares | length > 0
+
+    - name: Install Tailscale key expiry timer
+      become: true
+      ansible.builtin.template:
+        src: "tailscale-key-expiry.{{ item }}.j2"
+        dest: "/etc/systemd/system/tailscale-key-expiry.{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - service
+        - timer
+      when: network_shares_tailscale_shares | length > 0
+      notify: Reload systemd units
+
+    - name: Check for Tailscale key expiry timer unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/tailscale-key-expiry.timer
+      register: network_shares_key_expiry_timer
+      check_mode: false
+
+    - name: Enable Tailscale key expiry timer
+      become: true
+      ansible.builtin.systemd:
+        name: tailscale-key-expiry.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      # Check mode skips the templates above, so a fresh machine has no unit
+      # file to enable yet.
+      when:
+        - network_shares_tailscale_shares | length > 0
+        - not (ansible_check_mode and not network_shares_key_expiry_timer.stat.exists)
+
+    - name: Disable Tailscale key expiry timer
+      become: true
+      ansible.builtin.systemd:
+        name: tailscale-key-expiry.timer
+        enabled: false
+        state: stopped
+      when:
+        - network_shares_tailscale_shares | length == 0
+        - network_shares_key_expiry_timer.stat.exists
+
+    - name: Remove Tailscale key expiry check
+      become: true
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/tailscale-key-expiry.service
+        - /etc/systemd/system/tailscale-key-expiry.timer
+        - /usr/local/sbin/tailscale-key-expiry
+      when: network_shares_tailscale_shares | length == 0
+      notify: Reload systemd units
+
     - name: Remove NetworkManager dispatcher gate (persistent mode)
       become: true
       ansible.builtin.file:

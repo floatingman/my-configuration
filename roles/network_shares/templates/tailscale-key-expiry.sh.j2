@@ -1,0 +1,54 @@
+#!/bin/sh
+# {{ ansible_managed }}
+#
+# Warn before this machine's Tailscale key expires. Shares addressed by a
+# server's Tailscale IP stop working when the key expires, at home included,
+# and on a CLI-only machine nothing else announces the date. Installed by the
+# network_shares role and run daily by tailscale-key-expiry.timer.
+#
+# Prints the reason and exits 1, so the unit shows as failed, when this
+# machine needs a login; exits 0 silently otherwise.
+
+warn_days={{ network_shares_tailscale_expiry_warn_days }}
+
+# No tailscale CLI, or tailscaled not running: nothing to warn about.
+command -v tailscale >/dev/null 2>&1 || exit 0
+_status=$(tailscale status --json 2>/dev/null) || exit 0
+# Squeezed so the fields below are matched literally, without jq.
+_status=$(printf '%s' "$_status" | tr -d ' \t\n')
+
+case $_status in
+    *'"BackendState":"Running"'*) ;;
+    *'"BackendState":"NeedsLogin"'* | *'"BackendState":"NoState"'*)
+        echo "Tailscale is not logged in: network shares addressed by a Tailscale IP are unreachable."
+        echo "Log in on this machine: sudo tailscale up"
+        exit 1
+        ;;
+    *) exit 0 ;;  # stopped, or still starting: not a key problem
+esac
+
+# Only this machine's expiry matters. Self precedes Peer in the status, and
+# the window stops at the Peer map, so a peer's KeyExpiry is never read
+# instead. A node with expiry disabled has no KeyExpiry in its Self entry.
+case $_status in *'"Self":{'*) ;; *) exit 0 ;; esac
+_self=${_status#*'"Self":{'}
+case $_self in *'"Peer":{'*) _self=${_self%%'"Peer":{'*} ;; esac
+case $_self in
+    *'"KeyExpiry":"'*)
+        _expires=${_self#*'"KeyExpiry":"'}
+        _expires=${_expires%%'"'*}
+        ;;
+    *) exit 0 ;;  # key expiry is disabled for this node
+esac
+
+# GNU date parses the ISO timestamp ("2027-03-29T18:57:51Z").
+_now=$(date +%s)
+_at=$(date -d "$_expires" +%s 2>/dev/null) || exit 0
+_days=$(( (_at - _now) / 86400 ))
+[ "$_days" -lt 0 ] && _days=0
+[ "$_days" -lt "$warn_days" ] || exit 0
+
+echo "Tailscale key expires in $_days day(s), at $_expires."
+echo "After that, network shares addressed by a Tailscale IP stop working, at home included."
+echo "Renew on this machine (not over an SSH session that rides Tailscale): sudo tailscale up --force-reauth"
+exit 1

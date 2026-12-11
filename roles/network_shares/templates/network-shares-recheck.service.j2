@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+# Tailscale state changes (tailscale down, logout, a peer disappearing) raise
+# no NetworkManager event, so the gate is re-evaluated on a timer as well.
+Description=Re-evaluate network-share gate
+
+[Service]
+Type=oneshot
+ExecStart=/etc/NetworkManager/dispatcher.d/90-network-shares --apply
+# Runs every 30 seconds: keep systemd's own "Starting/Finished" lines out of
+# the journal. Gate decisions still arrive through logger -t network-shares.
+LogLevelMax=warning

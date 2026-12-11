@@ -23,3 +23,9 @@ network_shares_config:
 
 # Seconds of inactivity before an automounted share unmounts itself again.
 network_shares_idle_timeout: 600
+
+# Days left on this machine's Tailscale key at which the daily
+# tailscale-key-expiry check starts to fail. Installed only when a share is
+# addressed by a server's Tailscale IP: those stop working everywhere once
+# this machine's key has expired.
+network_shares_tailscale_expiry_warn_days: 21

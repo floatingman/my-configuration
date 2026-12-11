@@ -114,7 +114,7 @@ nmtrust_config:
 #     - homessid
 #   shares:                  # entries with fstype nfs or cifs; see roles/network_shares/README.md
 #     - name: Media
-#       src: "192.168.0.10:/volume1/Media"
+#       src: "192.168.0.10:/volume1/Media"   # a Tailscale IP here also mounts away from home
 #       path: /mnt/media
 #       fstype: nfs
 #       options: "vers=3,soft,timeo=100,noatime"
@@ -124,6 +124,7 @@ nmtrust_config:
 #       fstype: cifs
 #       options: "credentials=/etc/samba/credentials/server,uid=1000,gid=1000,rw"
 # network_shares_idle_timeout: 600  # seconds idle before an automounted share unmounts
+# network_shares_tailscale_expiry_warn_days: 21  # days left on this machine's Tailscale key before the daily check fails
 
 # Bluetooth
 bluetooth:

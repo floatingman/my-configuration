@@ -129,7 +129,7 @@ nmtrust_config:
 #     - homessid
 #   shares:                  # entries with fstype nfs or cifs; see roles/network_shares/README.md
 #     - name: Media
-#       src: "192.168.0.10:/volume1/Media"
+#       src: "192.168.0.10:/volume1/Media"   # a Tailscale IP here also mounts away from home
 #       path: /mnt/media
 #       fstype: nfs
 #       options: "vers=3,soft,timeo=100,noatime"

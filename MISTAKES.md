@@ -400,3 +400,36 @@ an AVC, match the final component and the inode (`name=home`, `ino=256`), not
 the absolute path: a dirfd walk opens `"home"` relative to `/`, which a grep
 for `"/home"` never sees.
 **Verification:** A helper run against a known denial returns its count.
+
+### [2026-12-04] Trusted `showmount -e` as proof a mount would succeed
+
+**Mistake:** Told the user to confirm a NAS export change with `showmount -e`
+listing the new client range, then switched the laptop shares to the
+Tailscale address on that evidence alone. The first real mount was refused
+("access denied by server while mounting"); a push would have broken four
+shares on every laptop, at home included.
+**Root cause:** `showmount -e` prints the configured export list, not what
+`mountd` accepts from this client. The Synology refused the request while
+listing the range: its Tailscale package ran in userspace mode (the DSM 7
+default), where mounts appear to come from localhost with an unprivileged
+port; the mounts succeeded once TUN was enabled.
+**Prevention:** Before changing a share's `src`, or calling a server-side
+prerequisite done, mount the export read-only from the client over the new
+address (`sudo mount -t nfs -o vers=3,ro <src> /mnt/x`) and unmount. Hand
+that command over as the check, never `showmount`.
+**Verification:** The read-only mount succeeds over the new address before
+any `src` changes in a group_vars file.
+
+### [2026-12-11] Recommended disabling Tailscale key expiry on laptops
+
+**Mistake:** After every laptop share moved to a Tailscale address, told the
+user to disable key expiry on the laptops so the shares could not break.
+**Root cause:** Treated expiry as pure friction for the mounts and left the
+case it protects against, a lost or stolen node, out of the tradeoff.
+**Prevention:** Disable key expiry only on servers and NAS nodes that do
+not travel. Keep it on laptops and make the date visible instead: with a
+Tailscale-addressed share the role installs `tailscale-key-expiry.timer`,
+which fails once the key is near expiry or Tailscale is logged out.
+**Verification:** `tailscale status --json` lists a `KeyExpiry` for each
+laptop and none for a NAS node; under the threshold `systemctl status
+tailscale-key-expiry.service` prints the days left.

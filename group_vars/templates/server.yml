@@ -106,6 +106,7 @@ nmtrust_config:
 #       fstype: nfs
 #       options: "vers=3,hard,noatime,rsize=1048576,wsize=1048576,timeo=100,retrans=3"
 # network_shares_idle_timeout: 600  # trusted-network mode only: idle unmount seconds
+# network_shares_tailscale_expiry_warn_days: 21  # days left on this machine's Tailscale key before the daily check fails
 
 # Bluetooth
 bluetooth:

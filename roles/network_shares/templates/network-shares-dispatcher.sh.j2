@@ -2,11 +2,13 @@
 # {{ ansible_managed }}
 #
 # Gate network-share automounts on trusted NetworkManager connections
-# (e.g. the home WiFi). Installed by the network_shares role.
+# (e.g. the home WiFi), plus Tailscale for shares addressed by a server's
+# Tailscale IP. Installed by the network_shares role.
 #
 # NetworkManager runs this on every dispatcher event (up/down/connectivity
-# change); each run just re-evaluates current state, so extra events are
-# harmless. Run manually as root to (re)apply now:
+# change) and network-shares-recheck.timer re-runs it periodically, since
+# Tailscale state changes raise no network event; each run just re-evaluates
+# current state, so extra events are harmless. Run manually as root:
 #   sudo /etc/NetworkManager/dispatcher.d/90-network-shares --apply
 
 # Connection names are emitted inside a quoted heredoc so arbitrary
@@ -17,9 +19,6 @@ TRUSTED_CONNECTIONS=$(cat <<'__NS_TRUSTED__'
 {% endfor %}
 __NS_TRUSTED__
 )
-AUTOMOUNT_UNITS='{% for share in network_shares_config.shares %}{{ share.path | trim("/") | replace("-", "\\x2d") | replace("/", "-") }}.automount {% endfor %}'
-MOUNT_UNITS='{% for share in network_shares_config.shares %}{{ share.path | trim("/") | replace("-", "\\x2d") | replace("/", "-") }}.mount {% endfor %}'
-MOUNT_PATHS='{{ network_shares_config.shares | map(attribute="path") | join(" ") }}'
 
 log() { logger -t network-shares "$@"; }
 
@@ -52,23 +51,91 @@ is_trusted() {
     return 1
 }
 
-if is_trusted; then
-    log "trusted connection active: starting $AUTOMOUNT_UNITS"
+# One line of Tailscale state, or nothing when the tailscale CLI is absent,
+# tailscaled is stopped or logged out. Only the peer addresses are read, so
+# the JSON is squeezed and matched literally. BackendState is the signal, not
+# Online: it stays "Running" through a network change, while Online still
+# reads false at the moment a dispatcher event fires.
+tailscale_status() {
+    command -v tailscale >/dev/null 2>&1 || return 1
+    _status=$(tailscale status --json 2>/dev/null) || return 1
+    _status=$(printf '%s' "$_status" | tr -d ' \t\n')
+    case $_status in *'"BackendState":"Running"'*) ;; *) return 1 ;; esac
+    printf '%s' "$_status"
+}
+
+has_peer() {
+    # $1 = Tailscale IP, matched with its quotes so "100.1.2.3" cannot
+    # match "100.1.2.30".
+    case $_peers in *'"'"$1"'"'*) return 0 ;; esac
+    return 1
+}
+
+TRUSTED=0
+is_trusted && TRUSTED=1
+
+# Tailscale only has a say off the trusted networks.
+_peers=''
+[ "$TRUSTED" -eq 1 ] || _peers=$(tailscale_status)
+
+# One record per share, whitespace-separated: <mount path> <unit name
+# without its suffix> <server's Tailscale IP, or ->. The role limits paths
+# to letters, digits, dashes and slashes, so the fields cannot run together.
+# A share is only touched when its state disagrees with the gate: the recheck
+# timer runs this often, and a steady state must neither act nor log.
+_start=''; _disarm=''; _unmount=''; _lazy=''
+while read -r _path _stem _host; do
+    [ -n "$_path" ] || continue
+    if [ "$TRUSTED" -eq 1 ] || { [ "$_host" != '-' ] && has_peer "$_host"; }; then
+        systemctl is-active --quiet "$_stem.automount" || _start="$_start $_stem.automount"
+    elif systemctl is-active --quiet "$_stem.automount"; then
+        _disarm="$_disarm $_stem.automount"
+        _unmount="$_unmount $_stem.mount"
+        _lazy="$_lazy $_path"
+    elif mountpoint -q "$_path"; then
+        # Armed and disarmed are not the whole story: a forced stop can leave
+        # the export attached with its automount gone. Only probed once the
+        # automount is known to be down: touching an armed path mounts it.
+        _unmount="$_unmount $_stem.mount"
+        _lazy="$_lazy $_path"
+    fi
+done <<'__NS_SHARES__'
+{% for share in network_shares_config.shares %}
+{% set _host = share.src.split(':')[0] if share.fstype == 'nfs' else share.src[2:].split('/')[0] %}
+{% set _octets = _host.split('.') %}
+{{ share.path }} {{ share.path | trim("/") | replace("-", "\\x2d") | replace("/", "-") }} {{ _host if _octets | length == 4 and _octets[0] == '100' and 64 <= (_octets[1] | int) and (_octets[1] | int) <= 127 else '-' }}
+{% endfor %}
+__NS_SHARES__
+
+_reason='no trusted connection'
+if [ "$TRUSTED" -eq 1 ]; then
+    _reason='trusted connection active'
+elif [ -n "$_start" ]; then
+    _reason='no trusted connection, Tailscale peers reachable'
+fi
+_rc=0
+if [ -n "$_start" ]; then
+    log "$_reason: starting $_start"
     # shellcheck disable=SC2086
-    systemctl start $AUTOMOUNT_UNITS
-else
-    log "no trusted connection: disarming $AUTOMOUNT_UNITS and unmounting $MOUNT_UNITS"
-    # shellcheck disable=SC2086
-    systemctl stop $AUTOMOUNT_UNITS 2>/dev/null
+    systemctl start $_start || _rc=$?
+fi
+if [ -n "$_disarm" ]; then
+    log "$_reason: disarming $_disarm and unmounting $_unmount"
     # Stopping a .mount unit unmounts it (ForceUnmount= in the units);
     # fall back to a forced lazy unmount for anything still attached.
     # shellcheck disable=SC2086
-    systemctl stop $MOUNT_UNITS 2>/dev/null
-    for _path in $MOUNT_PATHS; do
+    systemctl stop $_disarm 2>/dev/null
+fi
+if [ -n "$_unmount" ]; then
+    [ -n "$_disarm" ] || log "$_reason: unmounting $_unmount"
+    # shellcheck disable=SC2086
+    systemctl stop $_unmount 2>/dev/null
+    # shellcheck disable=SC2086
+    for _path in $_lazy; do
         mountpoint -q "$_path" && umount -f -l "$_path" 2>/dev/null
     done
-    # mountpoint -q exits 32 for a plain directory; an uneventful disarm must
-    # not leak that status (NetworkManager logs a dispatcher failure and the
-    # role's --apply handler would fail the play off the trusted network).
-    exit 0
 fi
+# A failed start must still surface (the role's --apply handler fails the
+# play on it); mountpoint -q exiting 32 for a plain directory must not, or
+# NetworkManager logs a dispatcher failure on every uneventful run.
+exit $_rc

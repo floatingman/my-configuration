@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Warn before this machine's Tailscale key expires
+# Shares addressed by a server's Tailscale IP stop working once it does.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tailscale-key-expiry
