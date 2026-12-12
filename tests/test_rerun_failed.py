@@ -801,6 +801,9 @@ class TestFleetRerun:
     def test_hosts_needing_different_overrides_keep_their_own_files(self, tmp_path, monkeypatch):
         """In the temp-dir fallback each set of overrides survives until its run."""
         monkeypatch.setattr(rerun_failed, "load_group_vars", lambda: {})
+        # A machine's group_vars/all/local.yml may set resilience_report_path;
+        # without this the record below resolves on the real report dir.
+        monkeypatch.setattr(rerun_failed, "GROUP_VARS_DIR", tmp_path / "no-group-vars")
         spacey = tmp_path / "run reports"
         record = spacey / rerun_failed.LAST_RUN_DIRNAME
         record.mkdir(parents=True)
