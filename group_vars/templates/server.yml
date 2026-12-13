@@ -120,6 +120,8 @@ ai_rtk_enabled: true              # Install rtk (token optimization proxy)
 ai_forgecode_enabled: true        # Install ForgeCode (AI coding harness)
 ai_forgecode_zsh_enabled: true    # Enable ForgeCode ZSH plugin integration
 ai_omp_enabled: true             # Install omp (oh-my-pi, AI coding agent with LSP/DAP/subagents)
+# Controller path to SOPS-encrypted dotenv deployed to ~/.omp/agent/.env (mode 0600):
+# ai_omp_env_sops_file: "{{ lookup('env', 'SECRETS_REPO_DIR') | default(lookup('env', 'HOME') ~ '/git/secrets', true) }}/shared/omp.sops.env"
 ai_herdr_enabled: true            # Install herdr (terminal session manager for long-running agents)
 # Orca desktop app is GUI-only: leave false on headless machines (saves a ~280 MB
 # AppImage download); opt in by setting true and picking a version if needed.

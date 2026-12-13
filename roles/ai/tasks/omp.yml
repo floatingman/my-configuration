@@ -66,3 +66,60 @@
          if (ai_omp_verify.rc | default(1)) == 0
          else 'installation failed or not available' }}
   when: ai_omp_enabled | default(true)
+
+# Per-user omp credentials (~/.omp/agent/.env), decrypted in memory on the
+# Ansible controller via SOPS/age and pushed with mode 0600. Skipped when
+# ai_omp_env_sops_file is null (default) so runs without a local secrets
+# checkout stay green.
+- name: Check if omp agent config directory exists
+  ansible.builtin.stat:
+    path: "/home/{{ user.name }}/.omp/agent"
+  become: true
+  register: ai_omp_agent_dir_stat
+  check_mode: false
+  when:
+    - ai_omp_enabled | default(true)
+    - ai_omp_env_sops_file | default('', true) | length > 0
+
+- name: Ensure omp config directory exists
+  ansible.builtin.file:
+    path: "/home/{{ user.name }}/.omp"
+    state: directory
+    owner: "{{ user.name }}"
+    group: "{{ user.group | default(user.name) }}"
+    mode: "0755"
+  become: true
+  when:
+    - ai_omp_enabled | default(true)
+    - ai_omp_env_sops_file | default('', true) | length > 0
+
+- name: Ensure omp agent config directory exists
+  ansible.builtin.file:
+    path: "/home/{{ user.name }}/.omp/agent"
+    state: directory
+    owner: "{{ user.name }}"
+    group: "{{ user.group | default(user.name) }}"
+    mode: "0700"
+  become: true
+  when:
+    - ai_omp_enabled | default(true)
+    - ai_omp_env_sops_file | default('', true) | length > 0
+
+- name: Deploy omp agent .env from SOPS secret
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('community.sops.sops',
+         ai_omp_env_sops_file,
+         input_type='dotenv',
+         output_type='dotenv',
+         rstrip=false) }}
+    dest: "/home/{{ user.name }}/.omp/agent/.env"
+    owner: "{{ user.name }}"
+    group: "{{ user.group | default(user.name) }}"
+    mode: "0600"
+  become: true
+  no_log: true
+  when:
+    - ai_omp_enabled | default(true)
+    - ai_omp_env_sops_file | default('', true) | length > 0
+    - not (ansible_check_mode and not ai_omp_agent_dir_stat.stat.exists)

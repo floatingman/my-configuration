@@ -14,6 +14,10 @@ ai_forgecode_zsh_enabled: true
 
 # Oh My Pi (omp — AI coding agent with IDE-grade tooling)
 ai_omp_enabled: true
+# Controller-side path to a SOPS-encrypted dotenv deployed to ~/.omp/agent/.env
+# (mode 0600). null disables secret deployment so checkouts without a local
+# secrets repo skip cleanly.
+ai_omp_env_sops_file: null
 
 # Herdr (terminal session manager for long-running agents)
 ai_herdr_enabled: true
