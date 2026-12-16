@@ -29,6 +29,11 @@
 #     /usr/local/bin/synology-drive-power-gate.sh
 #   * the XDG autostart entry ~/.config/autostart/synology-drive-autostart.desktop
 #   * the self-extracted client code ~/.SynologyDrive/SynologyDrive.app
+#   * what the client registers on each launch: its "open file" launcher and
+#     the MIME types for Synology Office files, under ~/.local/share (the
+#     user MIME database is refreshed afterwards)
+#   * the empty directories the Fedora extraction created under /usr/lib
+#     (nautilus extension dirs, x86_64-linux-gnu)
 #   * a running client tree, whether unit-gated or vendor-autostarted
 #
 # Leaves your data: the sync folder ~/SynologyDrive and the client state
@@ -124,8 +129,8 @@
     - name: Remove Synology Drive system artifacts
       # file state=absent is a no-op on paths that do not exist, so one loop
       # covers every host: the Fedora deb payload, the deb staging directory,
-      # and the power gate. Parent directories are shared (nautilus extension
-      # dirs, hicolor size dirs) and stay.
+      # and the power gate. Hicolor size dirs are shared and stay; the nautilus
+      # dirs the extraction created are handled after the udev reload.
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
@@ -157,19 +162,65 @@
       become: true
       changed_when: false
 
+    - name: Check for deb-layout directories left empty and owned by no package
+      # The tar extraction created these as parents of its payload; nothing
+      # else on Fedora uses them. rc 0 only when a directory holds nothing but
+      # extraction content: the extensions removed above and the other
+      # candidate directories of this list (so parents qualify in the same
+      # run as their children). `rpm -qf` must own none of it. Read-only,
+      # so it still runs in --check and feeds the removal below.
+      ansible.builtin.shell: >-
+        [ -d {{ item }} ] && test -z "$(find {{ item }} -mindepth 1
+        -not -name 'libnautilus-drive-extension*.so'
+        -not -name nautilus -not -name 'extensions-3.0' -not -name 'extensions-4')"
+        && ! rpm -qf {{ item }} >/dev/null 2>&1
+      register: clouddrive_rm_dirs
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop:
+        - /usr/lib/x86_64-linux-gnu/nautilus/extensions-4
+        - /usr/lib/x86_64-linux-gnu/nautilus
+        - /usr/lib/x86_64-linux-gnu
+        - /usr/lib/nautilus/extensions-4
+        - /usr/lib/nautilus/extensions-3.0
+        - /usr/lib/nautilus
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Remove the empty, unowned deb-layout directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      become: true
+      loop: >-
+        {{ clouddrive_rm_dirs.results | default([])
+        | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0)
+        | map(attribute='item') }}
+      when: ansible_facts['os_family'] == 'RedHat'
+
     # --- user artifacts ---------------------------------------------------------
 
     - name: Remove Synology Drive user artifacts
       # The self-extracted SynologyDrive.app is pure vendor code, re-extracted
       # on any launch; data/, log/ and cloud-connect.pid under ~/.SynologyDrive
-      # hold your state and stay.
+      # hold your state and stay. The client also registers itself on every
+      # launch: an "open file" launcher and three mimetype icons as symlinks
+      # into SynologyDrive.app, plus MIME packages for Synology Office files.
       ansible.builtin.file:
         path: "{{ _home }}/{{ item }}"
         state: absent
+      notify: Refresh the user MIME database
       loop:
         - .config/autostart/synology-drive-autostart.desktop
         - .config/systemd/user/graphical-session.target.wants/synology-drive.service
         - .SynologyDrive/SynologyDrive.app
+        - .local/share/applications/synology-drive-open-file.desktop
+        - .local/share/icons/hicolor/scalable/mimetypes/application-x-synology-drive-doc.svg
+        - .local/share/icons/hicolor/scalable/mimetypes/application-x-synology-drive-sheet.svg
+        - .local/share/icons/hicolor/scalable/mimetypes/application-x-synology-drive-slides.svg
+        - .local/share/mime/packages/application-x-synology-drive-doc.xml
+        - .local/share/mime/packages/application-x-synology-drive-sheet.xml
+        - .local/share/mime/packages/application-x-synology-drive-slides.xml
 
     - name: Reload user systemd config
       # After the unit file is gone so the manager forgets the removed unit.
@@ -195,3 +246,10 @@
           clouddrive_stop_on_battery key can be removed from
           group_vars/all/local.yml. On Windows, uninstall Synology Drive
           Client by hand.
+
+  handlers:
+    - name: Refresh the user MIME database
+      # The client reran update-mime-database on each launch; without a
+      # refresh its cached types outlive the MIME packages removed above.
+      ansible.builtin.command: update-mime-database {{ _home }}/.local/share/mime
+      changed_when: false

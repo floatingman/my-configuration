@@ -870,8 +870,10 @@ machine is cleaned up, delete `bedrock-removal.yml` from the repo.
 The `clouddrive` role (Synology Drive client: AUR package on Arch, the vendor
 deb extracted on Fedora, optional battery power gate) was removed from
 `profiles/`; machines that ever ran it keep its artifacts: the client itself,
-the power-gate udev rule, gate script and user unit, the XDG autostart entry
-and, on Fedora, the staged deb under `/var/tmp`. `clouddrive-removal.yml` at
+the power-gate udev rule, gate script and user unit, the XDG autostart entry,
+the launcher and MIME types the client registers under `~/.local/share`, and,
+on Fedora, the staged deb under `/var/tmp` and the empty directories the
+extraction left under `/usr/lib`. `clouddrive-removal.yml` at
 the repo root is a one-off playbook that undoes all of it. It is idempotent
 and safe on machines that never ran the role; system paths need sudo, so add
 `--ask-become-pass` unless yours is passwordless:

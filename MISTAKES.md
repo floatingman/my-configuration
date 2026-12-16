@@ -454,3 +454,39 @@ Debian), or branch the line on `ansible_facts['os_family']`.
 file (candidate `sshd -t` passed before install), reload kept sessions,
 `sftp localhost` pwd plus put/get round trip byte-identical, legacy and
 SFTP-mode scp both exit 0; `make pytest` green on the rebased tree.
+### [2026-12-16] Top-level sudo proved nothing about ansible become
+
+**Mistake:** Planned to run `clouddrive-removal.yml` (become tasks) from the
+agent shell after `sudo -n true` succeeded, and said the header command runs
+here; the first `--check` failed every become task with
+`sudo: The "no new privileges" flag is set`.
+**Root cause:** The agent shell spawns programs inside a sandbox
+(`NoNewPrivs: 1` plus a seccomp filter) that neutralizes setuid. `sudo`
+typed as the direct command runs outside that sandbox, but the nested
+`sudo` that ansible's become plugin launches is inside it and cannot
+elevate, so a top-level `sudo -n true` says nothing about a become run.
+**Prevention:** Before planning a privileged run from an agent shell, probe
+the mechanism once with `ansible localhost -i inventory/localhost.yml -m
+command -a 'id -u' -b`. On refusal, hand the run over to the user's own
+terminal (lines under 140 columns) and verify locally with `--check` plus
+`-e ansible_become_exe=<no-op shim>` so dry runs stay green without
+privilege.
+**Verification:** The ad-hoc become probe fails with the no-new-privileges
+error while `sudo -n id -u` prints 0; with the shim the full `--check` exits
+0, and the real run happens only in the user's terminal.
+
+### [2026-12-16] A fixpoint probe must see past its own removal set
+
+**Mistake:** The deb-layout directory probe only ignored the extracted
+`.so` files, so on the first real run the parent directories still held
+their candidate children, never qualified, and the teardown left
+`/usr/lib/nautilus` and `/usr/lib/x86_64-linux-gnu{,/nautilus}` behind;
+the header's "a second run reports changed=0" was false for that state.
+**Root cause:** The probe ran before the removal task deleted the child
+directories, so its view of "empty" lagged one pass behind the removal set.
+**Prevention:** When a probe gates a removal loop over a tree, teach it to
+ignore every entry the loop itself may remove (here by name: the extension
+files and the candidate directory names), so a single run converges.
+**Verification:** After the real run, a `--check` rerun reports
+`changed=0`; with the fix one real run removes children and parents
+together.
