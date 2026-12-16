@@ -433,3 +433,24 @@ which fails once the key is near expiry or Tailscale is logged out.
 **Verification:** `tailscale status --json` lists a `KeyExpiry` for each
 laptop and none for a NAS node; under the threshold `systemctl status
 tailscale-key-expiry.service` prints the days left.
+
+### [2026-12-16] sshd template hardcoded the Arch sftp-server path; SFTP dead on Debian hosts
+
+**Mistake:** `roles/ssh/templates/sshd_config.j2` shipped `Subsystem sftp
+/usr/lib/ssh/sftp-server` (the Arch path) to every host. Debian/Ubuntu keeps
+the binary at `/usr/lib/openssh/sftp-server`, so sshd started fine but every
+SFTP session (sftp, scp from OpenSSH 9.0+, GUI SFTP clients) failed with
+"Connection closed" while plain ssh worked. Confirmed on media-vm (Ubuntu)
+via `sudo sshd -T` and an sftp self-test; every other Debian host is
+affected until the playbook next runs against it from a checkout containing
+this commit.
+**Root cause:** A distro-specific binary path inside an otherwise
+cross-distro template, with no os_family guard on the push task — unlike
+the package tasks in the same file, which branch on os_family.
+**Prevention:** Keep distro-specific values out of shared templates. Use
+`Subsystem sftp internal-sftp` (in-process, identical behavior on Arch and
+Debian), or branch the line on `ansible_facts['os_family']`.
+**Verification:** media-vm 2026-12-16: line 14 changed in template and live
+file (candidate `sshd -t` passed before install), reload kept sessions,
+`sftp localhost` pwd plus put/get round trip byte-identical, legacy and
+SFTP-mode scp both exit 0; `make pytest` green on the rebased tree.
