@@ -41,6 +41,13 @@
     dest: /etc/systemd/logind.conf
     mode: '0644'
 
+- name: Copy sleep configuration file
+  become: true
+  ansible.builtin.copy:
+    src: sleep.conf
+    dest: /etc/systemd/sleep.conf
+    mode: '0644'
+
 - name: Install poweralertd
   kewlfft.aur.aur:
     name: poweralertd
