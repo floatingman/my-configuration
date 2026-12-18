@@ -64,6 +64,11 @@ and break the ordering, CI fails with the offenders listed.
   normal runs cannot use. Fix: the path is keyed on the invoking `$USER`.
   If a machine ever shows this, `sudo rm -rf /tmp/ansible-*` once.
 
+**Recurrence:** on Arch `/tmp` is tmpfs, so every reboot brings the base dir
+back 0700. Full runs heal it because `base` runs first; a tag-scoped run that
+touches AUR roles (`ai`, `grub`, `archive`, `shell`, `aur`, `devtools`) must
+include `base` in TAGS, e.g. `make configure TAGS=base,ai`.
+
 ### The dotfiles first-clone chicken-and-egg
 
 **Symptom:** `Initialize user dotfiles with chezmoi` fails with git's
