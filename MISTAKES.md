@@ -434,6 +434,27 @@ which fails once the key is near expiry or Tailscale is logged out.
 laptop and none for a NAS node; under the threshold `systemctl status
 tailscale-key-expiry.service` prints the days left.
 
+### [2026-12-14] A systemd timer executed a NetworkManager dispatcher script
+
+**Mistake:** Pointed `network-shares-recheck.service` at
+`/etc/NetworkManager/dispatcher.d/90-network-shares`, and on outback (Fedora,
+SELinux enforcing) reported the recheck timer as installed after checking only
+that the timer was enabled and active. The service had failed every 30 seconds
+since: 1606 failed runs in one day, one denial each.
+**Root cause:** A file under `dispatcher.d` is labeled
+`NetworkManager_dispatcher_script_t`. NetworkManager may execute it, but
+systemd (`init_t`) is denied `execute`, so the unit fails at EXEC with 203
+before the script starts. `SELinuxContext=` cannot help: systemd is refused
+the file first. The timer's state is not the service's result.
+**Prevention:** A unit's `ExecStart` must be a file systemd's own domain may
+execute; install the same template under `/usr/local/sbin` for the timer and
+leave the `dispatcher.d` copy to NetworkManager. On an SELinux host verify
+with `systemctl show <service> -p Result -p ExecMainStatus` and read the
+unit's journal, never `is-active` on the timer alone.
+**Verification:** On the enforcing host the service reports `Result=success`
+and `ausearch -m avc -ts recent` shows no denial for it; the recheck still
+disarms and re-arms the shares.
+
 ### [2026-12-16] sshd template hardcoded the Arch sftp-server path; SFTP dead on Debian hosts
 
 **Mistake:** `roles/ssh/templates/sshd_config.j2` shipped `Subsystem sftp

@@ -6,7 +6,9 @@ Description=Re-evaluate network-share gate
 
 [Service]
 Type=oneshot
-ExecStart=/etc/NetworkManager/dispatcher.d/90-network-shares --apply
+# The copy under /usr/local/sbin, not the one in dispatcher.d: SELinux (Fedora)
+# denies systemd the execute on a NetworkManager dispatcher script.
+ExecStart=/usr/local/sbin/network-shares-dispatcher --apply
 # Runs every 30 seconds: keep systemd's own "Starting/Finished" lines out of
 # the journal. Gate decisions still arrive through logger -t network-shares.
 LogLevelMax=warning

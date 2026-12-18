@@ -188,6 +188,20 @@
       when: network_shares_mode == 'trusted-network'
       notify: Apply trusted-network mount state
 
+    - name: Install gate copy for the recheck timer
+      # The timer runs this one: SELinux denies systemd the execute on a file
+      # labeled as a NetworkManager dispatcher script (Fedora), so it cannot
+      # run the dispatcher.d copy. One template, so the two never drift.
+      become: true
+      ansible.builtin.template:
+        src: network-shares-dispatcher.sh.j2
+        dest: /usr/local/sbin/network-shares-dispatcher
+        owner: root
+        group: root
+        mode: "0755"
+      when: network_shares_mode == 'trusted-network'
+      notify: Reload systemd units
+
     - name: Install recheck timer (trusted-network)
       become: true
       ansible.builtin.template:
@@ -323,7 +337,10 @@
     - name: Remove NetworkManager dispatcher gate (persistent mode)
       become: true
       ansible.builtin.file:
-        path: /etc/NetworkManager/dispatcher.d/90-network-shares
+        path: "{{ item }}"
         state: absent
+      loop:
+        - /etc/NetworkManager/dispatcher.d/90-network-shares
+        - /usr/local/sbin/network-shares-dispatcher
       when: network_shares_mode == 'persistent'
       notify: Reload systemd units

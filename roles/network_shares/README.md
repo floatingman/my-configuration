@@ -73,7 +73,10 @@ Tradeoffs:
   home measured about 5% of gigabit line rate on Unraid (876 vs 926
   Mbit/s) and nothing measurable on the Synology (927 vs 926 Mbit/s).
 - `tailscale down` disarms the shares within about 30 seconds (the recheck
-  timer); a `hard` mount blocks its callers until Tailscale is back.
+  timer); a `hard` mount blocks its callers until Tailscale is back. The
+  timer runs the role's copy at `/usr/local/sbin/network-shares-dispatcher`,
+  since SELinux (Fedora) does not let systemd execute a file that sits in
+  NetworkManager's `dispatcher.d`. NetworkManager itself still runs that one.
 
 This machine's own key expires too, so leave expiry enabled on a laptop
 that can be lost and disable it only on the NAS. Once the key has expired,

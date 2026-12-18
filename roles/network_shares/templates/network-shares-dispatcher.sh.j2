@@ -10,6 +10,9 @@
 # Tailscale state changes raise no network event; each run just re-evaluates
 # current state, so extra events are harmless. Run manually as root:
 #   sudo /etc/NetworkManager/dispatcher.d/90-network-shares --apply
+# The role installs this template twice: here for NetworkManager, and at
+# /usr/local/sbin/network-shares-dispatcher for the timer, because SELinux
+# does not let systemd execute a file that sits in dispatcher.d.
 
 # Connection names are emitted inside a quoted heredoc so arbitrary
 # characters (quotes, spaces, backslashes) stay literal data, never shell.
