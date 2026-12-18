@@ -107,7 +107,7 @@ by `base_packages` and `aur.packages`).
 | `disable_i3` … `disable_kde` | Per-desktop opt-out flags (one per DE)                                |
 | `laptop`, `bluetooth`        | Overlay toggles                                                       |
 | `user_environment`           | Per-user personalization overlay; default `true`, set `false` to skip |
-| `ai_enabled`                 | AI tooling (pi, forge, …), gated inside user_environment              |
+| `ai_enabled`                 | AI tooling (pi, omp, …), gated inside user_environment                |
 | `dotfiles_config`            | Defined ⇒ dotfiles role runs                                          |
 | `inventory/group_vars/<group>.yml` | Shared per-group variables for fleet runs (gitignored; `*.example.yml` templates tracked) |
 | `inventory/host_vars/<host>.yml` | Per-host variables for fleet runs (gitignored; `*.example.yml` templates tracked) |

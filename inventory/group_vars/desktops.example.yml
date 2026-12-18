@@ -52,8 +52,6 @@ networkmanager_config:
 ai_pi_agent_enabled: true
 ai_pi_config_enabled: true
 ai_rtk_enabled: true
-ai_forgecode_enabled: true
-ai_forgecode_zsh_enabled: true
 ai_omp_enabled: true
 ai_herdr_enabled: true
 ai_orca_enabled: true

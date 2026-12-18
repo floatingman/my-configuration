@@ -8,10 +8,6 @@ ai_pi_agent_enabled: true
 ai_pi_config_enabled: true
 ai_rtk_enabled: true
 
-# ForgeCode (AI coding harness)
-ai_forgecode_enabled: true
-ai_forgecode_zsh_enabled: true
-
 # Oh My Pi (omp — AI coding agent with IDE-grade tooling)
 ai_omp_enabled: true
 # Controller-side path to a SOPS-encrypted dotenv deployed to ~/.omp/agent/.env
@@ -34,7 +30,8 @@ ai_local_llm_enabled: true
 ai_unsloth_enabled: true
 ai_llmfit_enabled: true
 
-# System-wide binary directory for AI tools (ForgeCode)
+# System-wide binary directory: no tool installs into it any more; the role only
+# removes the superseded system-wide copies (pi, omp, herdr, ForgeCode).
 ai_system_bin_dir: /usr/local/bin
 
 # Per-user binary directory for self-updating AI tools (pi, omp, herdr). Their

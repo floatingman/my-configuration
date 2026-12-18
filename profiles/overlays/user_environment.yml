@@ -5,7 +5,7 @@ description: |
   per-user tools under the user's home directory (e.g. vidsummarizer under
   ~/Documents), and other settings that live in the user's home.
   These roles must run AFTER the system-wide tool installation so that
-  tools like chezmoi, pi, and forge are available.
+  tools like chezmoi and pi are available.
 
   Applies when user_environment is not explicitly disabled.
   Set user_environment: false in group_vars/all/local.yml to skip.

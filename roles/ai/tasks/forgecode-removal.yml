@@ -1,0 +1,60 @@
+---
+# ForgeCode (the `forge` binary, tailcallhq/forgecode) is retired. Every run
+# removes what the earlier installer left on a machine: the root-owned binary,
+# the download staging dir (only after an interrupted run), root-home leftovers
+# of the first install flow and the per-user zsh integration. All tasks are
+# no-ops on a machine that never had it. ~/.forge outside zsh/ (session
+# database, skills) is user data and stays.
+
+- name: Remove retired ForgeCode binary from system bin dir
+  ansible.builtin.file:
+    path: "{{ ai_system_bin_dir }}/forge"
+    state: absent
+  become: true
+
+- name: Remove leftover ForgeCode staging directory
+  ansible.builtin.file:
+    path: "/home/{{ user.name }}/.local/share/forge-install"
+    state: absent
+  become: true
+
+# The first install flow ran with HOME=/root and left its source binary plus
+# the fzf/bat/fd dependency downloads in /root/.local/bin, first on root's
+# PATH. Remove them so only system packages provide those tools.
+- name: Remove stale forge and installer-fetched deps from root home (old install flow)
+  ansible.builtin.file:
+    path: "/root/.local/bin/{{ item }}"
+    state: absent
+  become: true
+  loop:
+    - forge
+    - fzf
+    - bat
+    - fd
+  failed_when: false
+
+# blockinfile errors on a missing path and ~/.config/zsh does not exist on a
+# fresh machine, so only touch the drop-in when it is there. The probe runs in
+# check mode too; a skipped stat would hide the task from dry runs.
+- name: Check if user zsh env drop-in exists
+  ansible.builtin.stat:
+    path: "/home/{{ user.name }}/.config/zsh/env.zsh"
+  register: ai_forgecode_env_zsh_stat
+  check_mode: false
+
+- name: Remove ForgeCode block from user zsh env drop-in
+  ansible.builtin.blockinfile:
+    path: "/home/{{ user.name }}/.config/zsh/env.zsh"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: forgecode zsh integration"
+    state: absent
+  become: true
+  when: ai_forgecode_env_zsh_stat.stat.exists
+
+- name: Remove ForgeCode zsh scripts written by the earlier installer
+  ansible.builtin.file:
+    path: "/home/{{ user.name }}/.forge/zsh/{{ item }}"
+    state: absent
+  become: true
+  loop:
+    - forge.plugin.zsh
+    - forge.theme.zsh

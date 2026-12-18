@@ -4,15 +4,13 @@
 # - pi-agent installs per-user via npm into ~/.local (user npm prefix) so its
 #   built-in updater (`pi update`) needs no sudo; the pi section also removes
 #   superseded system-wide copies from the earlier flow.
-# - ForgeCode installs system-wide into {{ ai_system_bin_dir }} — it does not
-#   rewrite its own binary.
 # - omp and herdr self-update by rewriting the binary they resolve to on
 #   PATH, so they install per-user into {{ ai_user_bin_dir }}: `omp update` /
 #   `herdr update` then need no sudo (see omp.yml / herdr.yml, which also
 #   remove the stale system-wide copies from the previous flow).
 # - Orca (desktop AppImage) installs per-user into {{ ai_orca_install_dir }}
 #   for the same self-update reason (see orca.yml).
-# Per-user config (~/.pi/, ~/.forge/, ~/.omp/) remains in each user's home.
+# Per-user config (~/.pi/, ~/.omp/) remains in each user's home.
 
 
 - name: Check if Homebrew is available
@@ -65,8 +63,9 @@
     mode: "0755"
   become: true
 
-- name: Include ForgeCode tasks
-  ansible.builtin.include_tasks: forgecode.yml
+# ForgeCode is retired: this only uninstalls what the earlier installer left.
+- name: Remove retired ForgeCode install
+  ansible.builtin.include_tasks: forgecode-removal.yml
 
 - name: Include omp tasks
   ansible.builtin.include_tasks: omp.yml
