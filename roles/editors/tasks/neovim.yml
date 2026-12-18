@@ -1,9 +1,9 @@
 ---
-# Build neovim from source (works on Arch, Debian, and Fedora), but only when the
-# upstream master actually moved: `git ls-remote` per run is one cheap
-# network call, and the recorded-built-commit marker prevents the old
-# delete-clone-rebuild-every-run behavior. The clone persists so make can
-# build incrementally.
+# Build neovim from source (works on Arch, Debian, and Fedora; non-Arch hosts
+# install a pinned Zig release below), but only when the upstream master
+# actually moved: `git ls-remote` per run is one cheap network call, and the
+# recorded-built-commit marker prevents the old delete-clone-rebuild-every-run
+# behavior. The clone persists so make can build incrementally.
 - name: Install common neovim dependencies
   become: true
   ansible.builtin.package:
@@ -39,7 +39,114 @@
     name:
       - lua51
       - python-black
+      - zig
   when: ansible_facts["os_family"] == "Archlinux"
+
+# Zig 0.17.x builds the bundled libghostty-vt (master's embedded terminal):
+# Arch's distro zig qualifies, Debian ships no zig package and Fedora 45's is
+# 0.16.0, so non-Arch hosts install the pinned upstream release below.
+- name: Resolve the pinned zig platform
+  ansible.builtin.set_fact:
+    editors_zig_arch: "{{ ({'x86_64': 'x86_64-linux', 'aarch64': 'aarch64-linux'})[ansible_facts['architecture']] | default('') }}"
+  when: ansible_facts["os_family"] != "Archlinux"
+
+- name: Fail on an architecture without a pinned zig checksum
+  ansible.builtin.fail:
+    msg: >-
+      No pinned zig checksum for {{ ansible_facts['architecture'] }};
+      editors_zig_checksums covers {{ editors_zig_checksums.keys() | list }}
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') == ''
+
+- name: Resolve pinned zig release paths
+  ansible.builtin.set_fact:
+    editors_zig_tarball: "zig-{{ editors_zig_arch }}-{{ editors_zig_version }}.tar.xz"
+    editors_zig_tarball_path: "/var/tmp/zig-{{ editors_zig_arch }}-{{ editors_zig_version }}.tar.xz"
+    editors_zig_release_dir: "/opt/zig-{{ editors_zig_arch }}-{{ editors_zig_version }}"
+    editors_zig_release_bin: "/opt/zig-{{ editors_zig_arch }}-{{ editors_zig_version }}/zig"
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+
+- name: Download the pinned zig release
+  become: true
+  ansible.builtin.get_url:
+    url: "https://ziglang.org/download/{{ editors_zig_version }}/{{ editors_zig_tarball }}"
+    dest: "{{ editors_zig_tarball_path }}"
+    checksum: "{{ editors_zig_checksums[editors_zig_arch] }}"
+    mode: "0644"
+    owner: root
+    group: root
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+
+# Check-mode gates: get_url is simulated on a dry run, so consumers of the
+# tarball and of the tree it produces skip rather than dereference paths a
+# dry run never created.
+- name: Probe the pinned zig tarball
+  ansible.builtin.stat:
+    path: "{{ editors_zig_tarball_path }}"
+  register: editors_zig_tarball_stat
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+
+- name: Unpack the pinned zig release into /opt
+  become: true
+  ansible.builtin.unarchive:
+    src: "{{ editors_zig_tarball_path }}"
+    dest: /opt
+    remote_src: true
+    creates: "{{ editors_zig_release_bin }}"
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+    - not (ansible_check_mode and not editors_zig_tarball_stat.stat.exists)
+
+- name: Probe the unpacked pinned zig binary
+  ansible.builtin.stat:
+    path: "{{ editors_zig_release_bin }}"
+  register: editors_zig_bin_stat
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+
+- name: Link the pinned zig into PATH
+  become: true
+  ansible.builtin.file:
+    src: "{{ editors_zig_release_bin }}"
+    dest: /usr/local/bin/zig
+    state: link
+    force: true
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+    - not (ansible_check_mode and not editors_zig_bin_stat.stat.exists)
+
+- name: Find superseded pinned zig releases
+  become: true
+  ansible.builtin.find:
+    paths: /opt
+    patterns: "zig-*"
+    file_type: directory
+  register: editors_zig_stale_dirs
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_arch | default('') != ''
+
+- name: Remove superseded pinned zig releases
+  become: true
+  ansible.builtin.file:
+    path: "{{ editors_zig_stale.path }}"
+    state: absent
+  loop: "{{ editors_zig_stale_dirs.files }}"
+  loop_control:
+    loop_var: editors_zig_stale
+  when:
+    - ansible_facts["os_family"] != "Archlinux"
+    - editors_zig_stale.path != editors_zig_release_dir
 
 # The probe runs in check mode too: the decision below indexes its output.
 - name: Query latest neovim master commit

@@ -490,3 +490,21 @@ files and the candidate directory names), so a single run converges.
 **Verification:** After the real run, a `--check` rerun reports
 `changed=0`; with the fix one real run removes children and parents
 together.
+
+### [2026-12-17] A set_fact task cannot reference its own keys
+
+**Mistake:** In `roles/editors/tasks/neovim.yml` I set
+`editors_zig_release_bin: "{{ editors_zig_release_dir }}/zig"` inside the
+same `set_fact` task that defines `editors_zig_release_dir`; ansible-core
+renders every task argument before setting any, so the run fails with
+"'editors_zig_release_dir' is undefined". The bug was invisible on the Arch
+controller (`when` skipped the task) and to `--syntax-check`.
+**Root cause:** Facts set in one task are readable only from later tasks;
+intra-task references resolve against pre-task facts.
+**Prevention:** Split chains of derived facts into one task per reference
+depth, or repeat the source expression. Prove derived-fact rendering with a
+small throwaway playbook over real facts, not with check mode: skipped
+tasks never render their arguments.
+**Verification:** The throwaway playbook fails before the fix and renders
+all resolved values after it; `--check` on a non-Arch host shows the tasks
+evaluating their conditions instead of failing.
