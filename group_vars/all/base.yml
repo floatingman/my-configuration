@@ -129,59 +129,59 @@ lang:
 
 # asdf core version. Keep the leading "v": the role builds the GitHub release
 # download URL from it verbatim. Unset falls back to the role's stale default.
-asdf_version: "v0.20.2"
+asdf_version: v0.20.3
 asdf_dir: "/opt/asdf"
 asdf_user: "root"
 asdf_group: "devtools"
 asdf_plugins:
   - name: "awscli"
     versions:
-      - 2.43.2
-    global: 2.43.2
+      - 2.44.11
+    global: 2.44.11
   - name: "concourse"
     versions:
       - 8.3.4
     global: 8.3.4
   - name: "dotnet-core"
     versions:
-      - 10.0.404
-    global: 10.0.404
+      - 10.0.405
+    global: 10.0.405
   - name: "gcloud"
     versions:
       - 560.0.0
     global: 560.0.0
   - name: "golang"
     versions:
-      - 1.27.4
-    global: 1.27.4
+      - 1.27.5
+    global: 1.27.5
   - name: "helm"
     versions:
-      - 4.3.2
-    global: 4.3.2
+      - 4.3.3
+    global: 4.3.3
   - name: "kubectl"
     versions:
-      - 1.37.3
-    global: 1.37.3
+      - 1.38.0
+    global: 1.38.0
   - name: "minikube"
     versions:
       - 1.39.0
     global: 1.39.0
   - name: "nodejs"
     versions:
-      - 26.13.1
-    global: 26.13.1
+      - 26.15.1
+    global: 26.15.1
   - name: "opentofu"
     versions:
-      - 1.13.11
-    global: 1.13.11
+      - 1.13.14
+    global: 1.13.14
   - name: "packer"
     versions:
       - 1.16.3
     global: 1.16.3
   - name: "ruby"
     versions:
-      - 4.0.10
-    global: 4.0.10
+      - 4.1.0
+    global: 4.1.0
   - name: "terraform"
     versions:
       - 1.17.3
@@ -377,12 +377,12 @@ laptop_power_management: "tuned"
 #   illuminance_file:   /sys/bus/iio/devices/iio:device0/in_illuminance_raw
 #   min_backlight: 60
 
-aws_vault_version: 7.19.2
+aws_vault_version: 7.19.7
 gh_md_toc_version: 0.11.0
 git_quick_stats_version: 2.11.0
 prettyping_version: v1.1.0
 rke_version: v1.8.14
-tfswitch_version: 1.20.0
+tfswitch_version: 1.22.0
 # Homebrew packages - applications installed via Homebrew
 homebrew_packages:
   - argocd
