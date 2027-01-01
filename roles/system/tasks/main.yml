@@ -24,7 +24,7 @@
 # GitHub 401-challenges anonymous protocol-v2 git requests sent over HTTP/2,
 # which makes unattended git fetches (asdf clone as root, ansible git module
 # under become, cron jobs) prompt for credentials and die with no TTY. The
-# user-level override lives in the dotfiles gitconfig template; this system
+# user-level override lives in the dotfiles-managed ~/.gitconfig; this system
 # file covers root and service users. HTTP/1.1 (or protocol v0/v1) works.
 - name: Configure git to use HTTP/1.1 for GitHub HTTPS remotes
   # blockinfile, not copy: preserve any pre-existing /etc/gitconfig content

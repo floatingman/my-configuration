@@ -79,7 +79,7 @@ include `base` in TAGS, e.g. `make configure TAGS=base,ai`.
 `url.insteadOf` — SSH, which needs the private key that lives *inside* the
 dotfiles you are trying to clone. Independently, anonymous protocol-v2 git
 over HTTP/2 gets 401-challenged by GitHub, breaking unattended clones (the
-reason `gitconfig.j2` forces HTTP/1.1 — but that file doesn't exist yet at
+reason `~/.gitconfig` forces HTTP/1.1 — but that file doesn't exist yet at
 first init).
 
 **Fix in place:** the chezmoi init task runs hermetically:

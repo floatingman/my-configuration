@@ -78,7 +78,7 @@
     # Hermetic first clone. ~/.gitconfig rewrites github.com HTTPS to SSH
     # (url.insteadOf), which fails before the user's SSH key exists, and
     # anonymous protocol-v2 requests over HTTP/2 get 401-challenged by
-    # GitHub (see the http.version workaround in templates/gitconfig.j2).
+    # GitHub (the workaround lives in the dotfiles-managed ~/.gitconfig).
     # Ignore the global gitconfig and force HTTP/1.1 for the init clone
     # only; the public repo needs no credentials this way. The
     # .chezmoiexternal repos (nvim, tmux) are declared with SSH URLs —
@@ -257,10 +257,3 @@
     marker: "# {mark} ANSIBLE MANAGED BLOCK (go module cache)"
     block: |
       GOMODCACHE=/home/{{ user.name }}/go/pkg/mod
-
-- name: Create global gitconfig
-  ansible.builtin.template:
-    src: templates/gitconfig.j2
-    dest: "/home/{{ user.name }}/.gitconfig"
-    force: true
-    mode: '0644'

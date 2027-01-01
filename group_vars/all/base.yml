@@ -84,8 +84,6 @@ journal:
 
 sudo_without_password: true
 
-github_user: floatingman
-
 goesimage:
   run_time: 15min
   run_boot_delay: 2min
@@ -99,13 +97,6 @@ ssh_config:
 gnupg:
   enable_agent: true
   emulate_ssh: true
-
-gitconfig:
-  name: Daniel Newman
-  mail: dan@danlovesprogramming.com
-  delta: true
-  neovim_remote: true
-  meld: true
 
 grub_kernel_parameters: "quiet splash consoleblank=60"
 

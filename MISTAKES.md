@@ -529,3 +529,22 @@ tasks never render their arguments.
 **Verification:** The throwaway playbook fails before the fix and renders
 all resolved values after it; `--check` on a non-Arch host shows the tasks
 evaluating their conditions instead of failing.
+
+### [2026-12-31] A role template overwrote a chezmoi-managed dotfile
+
+**Mistake:** The dotfiles role rendered `~/.gitconfig` from
+`templates/gitconfig.j2` with `force: true`, right after `chezmoi init
+--apply` had written the same path from the dotfiles repo (which has carried
+`dot_gitconfig` since 2026-04). Every run replaced the dotfiles version, so
+an edit committed there (`[init] defaultBranch = main`) was reverted on the
+next run.
+**Root cause:** Added a template for a path without checking
+`chezmoi managed`. Nothing failed: two tasks each reported a change, and
+the second one silently won.
+**Prevention:** Before a role writes under the user's home, run
+`chezmoi managed` for that path. One owner per file: either it is a dotfile
+(and the role renders nothing), or the role renders it and the dotfiles'
+`.chezmoiignore` lists it (as `.tool-versions` is).
+**Verification:** After a full run `chezmoi diff ~/.gitconfig` is empty and
+`chezmoi cat ~/.gitconfig` equals the live file; `git config --global
+--get init.defaultBranch` keeps the value committed in the dotfiles repo.
