@@ -412,12 +412,12 @@
     - ansible_facts['os_family'] == "Archlinux"
 
 - name: Install Unsloth Desktop from AUR
-  # Replaces the retired LM Studio (lmstudio-bin); the aur role's
-  # deprecated-package sweep removes the old one.
+  # Replaces the retired LM Studio (lmstudio-bin) and the dropped AUR name
+  # unsloth-desktop-bin; the aur role's sweeps remove both.
   become: true
   become_user: aur_builder
   kewlfft.aur.aur:
-    name: unsloth-desktop-bin
+    name: unsloth-bin
     use: auto
     state: present
   when:

@@ -80,6 +80,7 @@
       - protonmail-bridge
       - protonmail-bridge-core
       - gdm-plymouth
+      - unsloth-desktop-bin
     state: absent
   become: true
   when: ansible_facts['os_family'] == "Archlinux" and aur is defined
